@@ -222,5 +222,109 @@
                 app:cornerRadius="12dp" />
         </LinearLayout>
 
+        <!-- Card 4: Cross-Device Phone Link Sync (Explicit User Consent) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="18dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="4. مزامنة الهاتف مع الكمبيوتر (Phone Link)"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="ميزة اختيارية وشفافة تماماً بموافقتك الصريحة مع إشعار دائم ظاهر على الهاتف، تتيح لك عرض إشعارات هاتفك ومكالماتك الأخيرة ووقت استخدام التطبيقات على شاشة الكمبيوتر أو التابلت."
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchPhoneLinkConsent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="أوافق على تفعيل مزامنة الهاتف مع لوحة التحكم"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/switchNotificationMirror"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="مزامنة الإشعارات الفورية (Notification Mirroring)"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvPhoneLinkStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="جاري فحص أذونات المزامنة..."
+                android:textColor="@color/hg_amber"
+                android:textSize="13sp"
+                android:lineSpacingExtra="4dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNotificationAccess"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="تفعيل إذن قراءة الإشعارات (شاشة النظام الرسمية)"
+                android:textColor="@color/hg_sky"
+                android:textSize="13sp"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/hg_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCallLogAccess"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="منح إذن سجل المكالمات الأخيرة (READ_CALL_LOG)"
+                android:textColor="@color/hg_sky"
+                android:textSize="13sp"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/hg_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUsageStatsAccess"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="تفعيل إذن وقت الشاشة والرفاهية الرقمية (Usage Access)"
+                android:textColor="@color/hg_sky"
+                android:textSize="13sp"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/hg_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSyncPhoneLinkNow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="مزامنة المكالمات ووقت الشاشة الآن"
+                android:textColor="@color/hg_bg"
+                android:textStyle="bold"
+                app:backgroundTint="@color/hg_emerald"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+
     </LinearLayout>
 </ScrollView>

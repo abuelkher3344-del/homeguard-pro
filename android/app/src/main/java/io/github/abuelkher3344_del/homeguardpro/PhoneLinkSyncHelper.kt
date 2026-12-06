@@ -1,0 +1,199 @@
+package io.github.abuelkher3344_del.homeguardpro
+
+import android.Manifest
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Process
+import android.provider.CallLog
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import java.util.Calendar
+import java.util.concurrent.Executors
+
+object PhoneLinkSyncHelper {
+
+    private val executor = Executors.newSingleThreadExecutor()
+
+    fun hasNotificationListenerPermission(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val flat = ComponentName(context, PhoneLinkNotificationService::class.java).flattenToString()
+        return enabled.contains(flat) || enabled.contains(context.packageName)
+    }
+
+    fun hasCallLogPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasUsageStatsPermission(context: Context): Boolean {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName
+            )
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun pushSettingsAndPermissions(context: Context, deviceId: String) {
+        val settings = mapOf(
+            "consentAccepted" to ConfigStore.isPhoneLinkConsentAccepted(context),
+            "notificationSyncEnabled" to ConfigStore.isNotificationSyncEnabled(context),
+            "callLogSyncEnabled" to ConfigStore.isCallLogSyncEnabled(context),
+            "usageStatsSyncEnabled" to ConfigStore.isUsageStatsSyncEnabled(context),
+            "notificationAccessGranted" to hasNotificationListenerPermission(context),
+            "callLogGranted" to hasCallLogPermission(context),
+            "usageStatsGranted" to hasUsageStatsPermission(context),
+            "updatedAt" to System.currentTimeMillis()
+        )
+        FirebaseManager.updatePhoneLinkSettings(deviceId, settings)
+    }
+
+    fun syncAllAsync(context: Context, deviceId: String) {
+        val appCtx = context.applicationContext
+        executor.execute {
+            pushSettingsAndPermissions(appCtx, deviceId)
+            if (!ConfigStore.isPhoneLinkConsentAccepted(appCtx)) return@execute
+
+            if (ConfigStore.isCallLogSyncEnabled(appCtx) && hasCallLogPermission(appCtx)) {
+                syncCallLogsInternal(appCtx, deviceId)
+            }
+            if (ConfigStore.isUsageStatsSyncEnabled(appCtx) && hasUsageStatsPermission(appCtx)) {
+                syncAppUsageInternal(appCtx, deviceId)
+            }
+        }
+    }
+
+    private fun syncCallLogsInternal(context: Context, deviceId: String) {
+        try {
+            val projection = arrayOf(
+                CallLog.Calls._ID,
+                CallLog.Calls.CACHED_NAME,
+                CallLog.Calls.NUMBER,
+                CallLog.Calls.TYPE,
+                CallLog.Calls.DURATION,
+                CallLog.Calls.DATE
+            )
+            val calls = mutableListOf<Map<String, Any>>()
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                projection,
+                null,
+                null,
+                "${CallLog.Calls.DATE} DESC"
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(CallLog.Calls._ID)
+                val nameIdx = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                val typeIdx = cursor.getColumnIndex(CallLog.Calls.TYPE)
+                val durIdx = cursor.getColumnIndex(CallLog.Calls.DURATION)
+                val dateIdx = cursor.getColumnIndex(CallLog.Calls.DATE)
+
+                var count = 0
+                while (cursor.moveToNext() && count < 60) {
+                    val id = if (idIdx >= 0) cursor.getString(idIdx) ?: "call_$count" else "call_$count"
+                    val number = if (numIdx >= 0) cursor.getString(numIdx).orEmpty() else ""
+                    val rawName = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                    val name = if (rawName.isNotBlank()) rawName else "رقم غير مسجل"
+                    val typeInt = if (typeIdx >= 0) cursor.getInt(typeIdx) else CallLog.Calls.INCOMING_TYPE
+                    val typeStr = when (typeInt) {
+                        CallLog.Calls.INCOMING_TYPE -> "incoming"
+                        CallLog.Calls.OUTGOING_TYPE -> "outgoing"
+                        CallLog.Calls.MISSED_TYPE -> "missed"
+                        CallLog.Calls.REJECTED_TYPE -> "rejected"
+                        CallLog.Calls.BLOCKED_TYPE -> "rejected"
+                        else -> "incoming"
+                    }
+                    val durationSec = if (durIdx >= 0) cursor.getLong(durIdx) else 0L
+                    val timestamp = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
+
+                    calls.add(
+                        mapOf(
+                            "id" to id,
+                            "name" to name,
+                            "number" to number,
+                            "type" to typeStr,
+                            "durationSec" to durationSec,
+                            "timestamp" to timestamp
+                        )
+                    )
+                    count++
+                }
+            }
+            FirebaseManager.updateCallLogs(deviceId, calls)
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncAppUsageInternal(context: Context, deviceId: String) {
+        try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startOfDay = cal.timeInMillis
+
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay, now)
+                ?: emptyList()
+
+            val aggregated = mutableMapOf<String, Pair<Long, Long>>() // pkg -> (totalMs, lastTimeUsed)
+            for (item in stats) {
+                val ms = item.totalTimeInForeground
+                if (ms < 10_000L) continue // Ignore < 10 seconds noise
+                val pkg = item.packageName ?: continue
+                val prev = aggregated[pkg]
+                val totalMs = (prev?.first ?: 0L) + ms
+                val lastUsed = maxOf(prev?.second ?: 0L, item.lastTimeUsed)
+                aggregated[pkg] = Pair(totalMs, lastUsed)
+            }
+
+            val pm = context.packageManager
+            val sorted = aggregated.entries
+                .sortedByDescending { it.value.first }
+                .take(25)
+
+            var grandTotalMs = 0L
+            val appList = sorted.map { (pkg, pair) ->
+                grandTotalMs += pair.first
+                val appName = try {
+                    val info = pm.getApplicationInfo(pkg, 0)
+                    pm.getApplicationLabel(info).toString()
+                } catch (_: Exception) {
+                    pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                }
+                mapOf(
+                    "packageName" to pkg,
+                    "appName" to appName,
+                    "durationMs" to pair.first,
+                    "lastTimeUsed" to pair.second
+                )
+            }
+
+            FirebaseManager.updateAppUsage(deviceId, grandTotalMs, appList)
+        } catch (_: Exception) {
+        }
+    }
+}

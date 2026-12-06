@@ -75,7 +75,62 @@ export interface PairedDevice {
   locationHistory: LocationPoint[];
 }
 
-export type ActiveTab = 'overview' | 'camera' | 'audio' | 'map' | 'gallery' | 'pairing';
+export interface SyncedNotification {
+  id: string;
+  packageName: string;
+  appName: string;
+  title: string;
+  text: string;
+  timestamp: number;
+  category?: string;
+  isOngoing?: boolean;
+}
+
+export type CallType = 'incoming' | 'outgoing' | 'missed' | 'rejected';
+
+export interface CallLogEntry {
+  id: string;
+  name: string;
+  number: string;
+  type: CallType;
+  durationSec: number;
+  timestamp: number;
+}
+
+export interface AppUsageEntry {
+  packageName: string;
+  appName: string;
+  durationMs: number;
+  lastTimeUsed: number;
+}
+
+export interface AppUsageSummary {
+  updatedAt: number;
+  totalDurationMs: number;
+  apps: AppUsageEntry[];
+}
+
+export interface PhoneLinkSettings {
+  consentAccepted: boolean;
+  notificationSyncEnabled: boolean;
+  callLogSyncEnabled: boolean;
+  usageStatsSyncEnabled: boolean;
+  notificationAccessGranted: boolean;
+  callLogGranted: boolean;
+  usageStatsGranted: boolean;
+  updatedAt: number;
+}
+
+export type ActiveTab =
+  | 'overview'
+  | 'notifications'
+  | 'calls'
+  | 'wellbeing'
+  | 'camera'
+  | 'audio'
+  | 'map'
+  | 'gallery'
+  | 'pairing';
 
 export type RemoteCommandType =
   | 'start_camera'
@@ -88,4 +143,7 @@ export type RemoteCommandType =
   | 'stop_audio'
   | 'start_audio_recording'
   | 'stop_audio_recording'
-  | 'request_location';
+  | 'request_location'
+  | 'sync_phone_link'
+  | 'set_notification_sync'
+  | 'clear_notifications';

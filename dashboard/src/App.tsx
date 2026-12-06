@@ -8,17 +8,23 @@ import {
   FolderOpen,
   QrCode,
   Bell,
+  Phone,
+  BarChart3,
   BatteryCharging,
   Wifi,
   WifiOff
 } from 'lucide-react';
 import {
   ActiveTab,
+  AppUsageSummary,
+  CallLogEntry,
   FirebaseConfigData,
   GeofenceAlert,
   PairedDevice,
+  PhoneLinkSettings,
   RecordingItem,
-  SafeZone
+  SafeZone,
+  SyncedNotification
 } from './types';
 import { firebaseService } from './services/firebaseService';
 import { calculateDistanceMeters } from './utils/geo';
@@ -28,6 +34,9 @@ import { LiveAudioPanel } from './components/LiveAudioPanel';
 import { LiveMapPanel } from './components/LiveMapPanel';
 import { RecordingsGallery } from './components/RecordingsGallery';
 import { PairingSettingsPanel } from './components/PairingSettingsPanel';
+import { NotificationsPanel } from './components/NotificationsPanel';
+import { CallLogPanel } from './components/CallLogPanel';
+import { DigitalWellbeingPanel } from './components/DigitalWellbeingPanel';
 
 const DEVICE_ID_KEY = 'homeguard_active_device_id_v1';
 const SAFE_ZONES_KEY = 'homeguard_safe_zones_v1';
@@ -66,6 +75,100 @@ const INITIAL_SAFE_ZONES: SafeZone[] = [
   }
 ];
 
+const DEMO_NOTIFICATIONS: SyncedNotification[] = [
+  {
+    id: 'demo_n1',
+    packageName: 'com.whatsapp',
+    appName: 'WhatsApp',
+    title: 'أحمد العتيبي',
+    text: 'السلام عليكم، هل وصلت للمكتب؟ سأرسل لك الملفات الآن.',
+    timestamp: Date.now() - 180000
+  },
+  {
+    id: 'demo_n2',
+    packageName: 'com.google.android.gm',
+    appName: 'Gmail',
+    title: 'تقرير الأداء الشهري',
+    text: 'تم تحديث ملخص المشروع وجاهز للمراجعة على الكمبيوتر.',
+    timestamp: Date.now() - 900000
+  },
+  {
+    id: 'demo_n3',
+    packageName: 'org.telegram.messenger',
+    appName: 'Telegram',
+    title: 'مجموعة العمل',
+    text: 'تذكير باجتماع الفريق اليوم الساعة 8:00 مساءً.',
+    timestamp: Date.now() - 2400000
+  },
+  {
+    id: 'demo_n4',
+    packageName: 'com.google.android.calendar',
+    appName: 'تقويم Google',
+    title: 'موعد قادم خلال 30 دقيقة',
+    text: 'مراجعة التصميم النهائي للتطبيق.',
+    timestamp: Date.now() - 4200000
+  }
+];
+
+const DEMO_CALLS: CallLogEntry[] = [
+  {
+    id: 'demo_c1',
+    name: 'أحمد العتيبي',
+    number: '+966 50 482 1930',
+    type: 'incoming',
+    durationSec: 245,
+    timestamp: Date.now() - 600000
+  },
+  {
+    id: 'demo_c2',
+    name: 'خالد المنصور',
+    number: '+966 55 910 3342',
+    type: 'missed',
+    durationSec: 0,
+    timestamp: Date.now() - 1800000
+  },
+  {
+    id: 'demo_c3',
+    name: 'المنزل',
+    number: '+966 54 221 8874',
+    type: 'outgoing',
+    durationSec: 512,
+    timestamp: Date.now() - 5400000
+  },
+  {
+    id: 'demo_c4',
+    name: 'رقم غير مسجل',
+    number: '+966 11 400 7781',
+    type: 'rejected',
+    durationSec: 0,
+    timestamp: Date.now() - 10800000
+  }
+];
+
+const DEMO_USAGE: AppUsageSummary = {
+  updatedAt: Date.now() - 120000,
+  totalDurationMs: 14760000, // 4h 6m
+  apps: [
+    { packageName: 'com.whatsapp', appName: 'WhatsApp', durationMs: 4680000, lastTimeUsed: Date.now() - 180000 },
+    { packageName: 'com.google.android.youtube', appName: 'YouTube', durationMs: 3960000, lastTimeUsed: Date.now() - 900000 },
+    { packageName: 'com.android.chrome', appName: 'Chrome', durationMs: 2520000, lastTimeUsed: Date.now() - 1500000 },
+    { packageName: 'org.telegram.messenger', appName: 'Telegram', durationMs: 1620000, lastTimeUsed: Date.now() - 2400000 },
+    { packageName: 'com.google.android.gm', appName: 'Gmail', durationMs: 1080000, lastTimeUsed: Date.now() - 3200000 },
+    { packageName: 'com.instagram.android', appName: 'Instagram', durationMs: 900000, lastTimeUsed: Date.now() - 4800000 }
+  ]
+};
+
+const DEFAULT_PHONE_LINK_SETTINGS: PhoneLinkSettings = {
+  consentAccepted: true,
+  notificationSyncEnabled: true,
+  callLogSyncEnabled: true,
+  usageStatsSyncEnabled: true,
+  notificationAccessGranted: true,
+  callLogGranted: true,
+  usageStatsGranted: true,
+  updatedAt: Date.now()
+};
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [isLiveMode, setIsLiveMode] = useState<boolean>(() => firebaseService.isConnected());
@@ -103,6 +206,11 @@ export default function App() {
 
   const [alerts, setAlerts] = useState<GeofenceAlert[]>([]);
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
+  const [syncedNotifications, setSyncedNotifications] = useState<SyncedNotification[]>(DEMO_NOTIFICATIONS);
+  const [callLogs, setCallLogs] = useState<CallLogEntry[]>(DEMO_CALLS);
+  const [callsUpdatedAt, setCallsUpdatedAt] = useState<number>(Date.now() - 300000);
+  const [appUsage, setAppUsage] = useState<AppUsageSummary>(DEMO_USAGE);
+  const [phoneLinkSettings, setPhoneLinkSettings] = useState<PhoneLinkSettings>(DEFAULT_PHONE_LINK_SETTINGS);
   const zoneInsideMapRef = useRef<Record<string, boolean>>({});
 
   // Persist safe zones locally & sync to Firebase when live
@@ -189,10 +297,37 @@ export default function App() {
       setRecordings(items);
     });
 
+    const unsubNotifs = firebaseService.listenNotifications(device.id, (items) => {
+      setSyncedNotifications(items);
+    });
+
+    const unsubCalls = firebaseService.listenCallLogs(device.id, (items, updatedAt) => {
+      setCallLogs(items);
+      setCallsUpdatedAt(updatedAt);
+    });
+
+    const unsubUsage = firebaseService.listenAppUsage(device.id, (summary) => {
+      if (summary) {
+        setAppUsage(summary);
+      } else {
+        setAppUsage({ updatedAt: 0, totalDurationMs: 0, apps: [] });
+      }
+    });
+
+    const unsubPhoneLinkSettings = firebaseService.listenPhoneLinkSettings(device.id, (settings) => {
+      if (settings) {
+        setPhoneLinkSettings((prev) => ({ ...prev, ...settings }));
+      }
+    });
+
     return () => {
       unsubStatus();
       unsubLoc();
       unsubRecs();
+      unsubNotifs();
+      unsubCalls();
+      unsubUsage();
+      unsubPhoneLinkSettings();
     };
   }, [isLiveMode, device.id]);
 
@@ -239,8 +374,46 @@ export default function App() {
     }));
   };
 
-  const navItems: { id: ActiveTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const handleToggleNotificationSync = (enabled: boolean) => {
+    setPhoneLinkSettings((prev) => ({ ...prev, notificationSyncEnabled: enabled }));
+    if (isLiveMode && firebaseService.isConnected()) {
+      firebaseService.setNotificationSync(device.id, enabled).catch(() => {});
+    }
+  };
+
+  const handleClearNotifications = () => {
+    setSyncedNotifications([]);
+    if (isLiveMode && firebaseService.isConnected()) {
+      firebaseService.clearSyncedNotifications(device.id).catch(() => {});
+    }
+  };
+
+  const handleSyncPhoneLinkNow = () => {
+    if (isLiveMode && firebaseService.isConnected()) {
+      firebaseService.sendCommand(device.id, 'sync_phone_link').catch(() => {});
+    } else {
+      setCallsUpdatedAt(Date.now());
+      setAppUsage((prev) => ({ ...prev, updatedAt: Date.now() }));
+    }
+  };
+
+  const navItems: {
+    id: ActiveTab;
+    label: string;
+    shortLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }[] = [
     { id: 'overview', label: 'الرئيسية والحالة', shortLabel: 'الرئيسية', icon: LayoutDashboard },
+    {
+      id: 'notifications',
+      label: 'الإشعارات المتزامنة',
+      shortLabel: 'الإشعارات',
+      icon: Bell,
+      badge: syncedNotifications.length > 0 ? syncedNotifications.length : undefined
+    },
+    { id: 'calls', label: 'سجل المكالمات', shortLabel: 'المكالمات', icon: Phone },
+    { id: 'wellbeing', label: 'الرفاهية الرقمية', shortLabel: 'الرفاهية', icon: BarChart3 },
     { id: 'camera', label: 'الكاميرا المباشرة HD', shortLabel: 'الكاميرا', icon: Video },
     { id: 'audio', label: 'الاستماع الصوتي', shortLabel: 'الصوت', icon: Mic },
     { id: 'map', label: 'تتبع الموقع GPS', shortLabel: 'الخريطة', icon: MapPin },
@@ -262,7 +435,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="space-y-1.5 flex-1">
+        <nav className="space-y-1 flex-1 overflow-y-auto pl-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -270,14 +443,21 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full px-3.5 py-3 rounded-xl flex items-center gap-3 text-sm font-bold transition cursor-pointer ${
+                className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2 text-sm font-bold transition cursor-pointer ${
                   active
                     ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
                     : 'text-slate-300 hover:bg-slate-800/70 border border-transparent'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${active ? 'text-sky-400' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-3 min-w-0">
+                  <Icon className={`w-5 h-5 shrink-0 ${active ? 'text-sky-400' : 'text-slate-400'}`} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge !== undefined && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-500/20 text-sky-300 border border-sky-500/30 shrink-0">
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -340,23 +520,25 @@ export default function App() {
               {isLiveMode ? 'متصل بـ Firebase' : 'ربط Firebase'}
             </button>
             <button
-              onClick={() => setActiveTab('map')}
+              onClick={() => setActiveTab('notifications')}
               className="relative p-2 rounded-xl bg-[#0F172A] border border-slate-700/70 text-slate-300 hover:text-sky-400 transition cursor-pointer"
-              title="التنبيهات"
+              title="الإشعارات المتزامنة"
             >
               <Bell className="w-4 h-4" />
-              {alerts.length > 0 && (
-                <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">
-                  {alerts.length}
+              {(syncedNotifications.length > 0 || alerts.length > 0) && (
+                <span className="absolute -top-1 -left-1 min-w-4 h-4 px-1 rounded-full bg-sky-500 text-[10px] font-bold text-slate-950 flex items-center justify-center">
+                  {syncedNotifications.length + alerts.length > 99
+                    ? '99+'
+                    : syncedNotifications.length + alerts.length}
                 </span>
               )}
             </button>
           </div>
         </header>
 
-        {/* Scrollable Active Panel */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-7xl mx-auto">
+        {/* Scrollable Active Panel (Full-Width 100dvh Responsive) */}
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 w-full">
+          <div className="w-full">
             {activeTab === 'overview' && (
               <OverviewPanel
                 device={device}
@@ -364,8 +546,38 @@ export default function App() {
                 safeZones={safeZones}
                 alerts={alerts}
                 recordingsCount={recordings.length}
+                notificationsCount={syncedNotifications.length}
+                callsCount={callLogs.length}
+                totalScreenTimeMs={appUsage.totalDurationMs}
                 onNavigate={setActiveTab}
                 onRefreshLocation={handleRefreshLocation}
+              />
+            )}
+            {activeTab === 'notifications' && (
+              <NotificationsPanel
+                notifications={syncedNotifications}
+                settings={phoneLinkSettings}
+                isLiveMode={isLiveMode}
+                onToggleSync={handleToggleNotificationSync}
+                onClearAll={handleClearNotifications}
+                onSyncNow={handleSyncPhoneLinkNow}
+              />
+            )}
+            {activeTab === 'calls' && (
+              <CallLogPanel
+                calls={callLogs}
+                updatedAt={callsUpdatedAt}
+                settings={phoneLinkSettings}
+                isLiveMode={isLiveMode}
+                onSyncNow={handleSyncPhoneLinkNow}
+              />
+            )}
+            {activeTab === 'wellbeing' && (
+              <DigitalWellbeingPanel
+                usage={appUsage}
+                settings={phoneLinkSettings}
+                isLiveMode={isLiveMode}
+                onSyncNow={handleSyncPhoneLinkNow}
               />
             )}
             {activeTab === 'camera' && (
@@ -410,8 +622,8 @@ export default function App() {
           </div>
         </main>
 
-        {/* Mobile/Tablet Bottom Navigation */}
-        <nav className="lg:hidden shrink-0 bg-[#1E293B] border-t border-slate-700/70 px-1.5 py-1.5 grid grid-cols-6 gap-1">
+        {/* Mobile/Tablet Bottom Navigation (Smooth horizontal scroll for 9 tabs) */}
+        <nav className="lg:hidden shrink-0 bg-[#1E293B] border-t border-slate-700/70 px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -419,12 +631,15 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+                className={`relative min-w-[68px] flex-1 py-1.5 px-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 transition cursor-pointer shrink-0 ${
                   active ? 'bg-sky-500/15 text-sky-400' : 'text-slate-400'
                 }`}
               >
                 <Icon className="w-5 h-5" />
                 <span className="text-[10px] font-bold truncate max-w-full">{item.shortLabel}</span>
+                {item.badge !== undefined && (
+                  <span className="absolute top-0.5 left-1.5 w-2 h-2 rounded-full bg-sky-400" />
+                )}
               </button>
             );
           })}

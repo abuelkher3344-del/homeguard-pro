@@ -121,4 +121,41 @@ object FirebaseManager {
                 onComplete?.invoke(false)
             }
     }
+
+    // Cross-Device Phone Link Sync Helpers
+    fun pushNotificationItem(deviceId: String, item: Map<String, Any>) {
+        val listRef = deviceRef(deviceId)?.child("phoneLink")?.child("notifications") ?: return
+        val newRef = listRef.push()
+        val id = newRef.key ?: "ntf_${System.currentTimeMillis()}"
+        val payload = item.toMutableMap()
+        payload["id"] = id
+        newRef.setValue(payload)
+    }
+
+    fun clearNotifications(deviceId: String) {
+        deviceRef(deviceId)?.child("phoneLink")?.child("notifications")?.removeValue()
+    }
+
+    fun updateCallLogs(deviceId: String, calls: List<Map<String, Any>>) {
+        deviceRef(deviceId)?.child("phoneLink")?.child("calls")?.setValue(
+            mapOf(
+                "updatedAt" to System.currentTimeMillis(),
+                "items" to calls
+            )
+        )
+    }
+
+    fun updateAppUsage(deviceId: String, totalDurationMs: Long, apps: List<Map<String, Any>>) {
+        deviceRef(deviceId)?.child("phoneLink")?.child("appUsage")?.setValue(
+            mapOf(
+                "updatedAt" to System.currentTimeMillis(),
+                "totalDurationMs" to totalDurationMs,
+                "apps" to apps
+            )
+        )
+    }
+
+    fun updatePhoneLinkSettings(deviceId: String, settings: Map<String, Any>) {
+        deviceRef(deviceId)?.child("phoneLink")?.child("settings")?.updateChildren(settings)
+    }
 }

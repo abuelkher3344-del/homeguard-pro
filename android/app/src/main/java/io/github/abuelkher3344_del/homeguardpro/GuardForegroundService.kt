@@ -50,6 +50,15 @@ class GuardForegroundService : Service(), LocationListener {
         }
     }
 
+    private val phoneLinkSyncRunnable = object : Runnable {
+        override fun run() {
+            config?.deviceId?.let { id ->
+                PhoneLinkSyncHelper.syncAllAsync(this@GuardForegroundService, id)
+            }
+            handler.postDelayed(this, 60_000L)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
@@ -64,7 +73,7 @@ class GuardForegroundService : Service(), LocationListener {
 
         config = cfg
         isRunning = true
-        startForeground(NOTIF_ID, buildNotification("حارس العائلة نشط — متصل بلوحة التحكم"))
+        startForeground(NOTIF_ID, buildNotification(buildActiveNotificationText()))
 
         if (FirebaseManager.ensureInitialized(this, cfg)) {
             FirebaseManager.claimPairing(cfg)
@@ -74,9 +83,28 @@ class GuardForegroundService : Service(), LocationListener {
             startLocationTracking()
             handler.removeCallbacks(heartbeatRunnable)
             handler.post(heartbeatRunnable)
+            handler.removeCallbacks(phoneLinkSyncRunnable)
+            handler.post(phoneLinkSyncRunnable)
         }
 
         return START_STICKY
+    }
+
+    private fun buildActiveNotificationText(): String {
+        val phoneLinkActive = ConfigStore.isPhoneLinkConsentAccepted(this)
+        val notifActive = ConfigStore.isNotificationSyncEnabled(this)
+        return if (phoneLinkActive && notifActive) {
+            "حارس العائلة نشط • مزامنة الإشعارات والمكالمات والرفاهية مفعّلة"
+        } else if (phoneLinkActive) {
+            "حارس العائلة نشط • مزامنة الهاتف مفعّلة (الإشعارات متوقفة مؤقتاً)"
+        } else {
+            "حارس العائلة نشط — متصل بلوحة التحكم"
+        }
+    }
+
+    private fun updateForegroundNotification() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIF_ID, buildNotification(buildActiveNotificationText()))
     }
 
     private fun startCommandListener(deviceId: String) {
@@ -90,8 +118,10 @@ class GuardForegroundService : Service(), LocationListener {
                 lastHandledCommandId = cmdId
 
                 val type = snapshot.child("type").getValue(String::class.java) ?: return
-                val facing = snapshot.child("payload").child("facing").getValue(String::class.java) ?: "back"
-                handleRemoteCommand(deviceId, type, facing)
+                val payloadSnap = snapshot.child("payload")
+                val facing = payloadSnap.child("facing").getValue(String::class.java) ?: "back"
+                val enabled = payloadSnap.child("enabled").getValue(Boolean::class.java)
+                handleRemoteCommand(deviceId, type, facing, enabled)
             }
 
             override fun onCancelled(error: DatabaseError) {}
@@ -99,7 +129,7 @@ class GuardForegroundService : Service(), LocationListener {
         cmdRef.addValueEventListener(commandListener!!)
     }
 
-    private fun handleRemoteCommand(deviceId: String, type: String, facing: String) {
+    private fun handleRemoteCommand(deviceId: String, type: String, facing: String, enabled: Boolean?) {
         when (type) {
             "start_camera" -> {
                 streamer?.startStream(includeVideo = true, frontCamera = facing == "front")
@@ -133,6 +163,18 @@ class GuardForegroundService : Service(), LocationListener {
             }
             "request_location" -> {
                 pushLastKnownLocation()
+            }
+            "sync_phone_link" -> {
+                PhoneLinkSyncHelper.syncAllAsync(this, deviceId)
+            }
+            "set_notification_sync" -> {
+                val nextState = enabled ?: !ConfigStore.isNotificationSyncEnabled(this)
+                ConfigStore.setNotificationSyncEnabled(this, nextState)
+                PhoneLinkSyncHelper.pushSettingsAndPermissions(this, deviceId)
+                updateForegroundNotification()
+            }
+            "clear_notifications" -> {
+                FirebaseManager.clearNotifications(deviceId)
             }
         }
     }
@@ -246,6 +288,7 @@ class GuardForegroundService : Service(), LocationListener {
         super.onDestroy()
         isRunning = false
         handler.removeCallbacks(heartbeatRunnable)
+        handler.removeCallbacks(phoneLinkSyncRunnable)
         config?.deviceId?.let { id ->
             commandListener?.let { FirebaseManager.deviceRef(id)?.child("command")?.removeEventListener(it) }
             FirebaseManager.updateStatus(id, mapOf("online" to false, "cameraActive" to false, "audioActive" to false))

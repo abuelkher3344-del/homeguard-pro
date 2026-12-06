@@ -24,7 +24,11 @@ import {
   LocationPoint,
   RecordingItem,
   RemoteCommandType,
-  SafeZone
+  SafeZone,
+  SyncedNotification,
+  CallLogEntry,
+  AppUsageSummary,
+  PhoneLinkSettings
 } from '../types';
 
 const CONFIG_STORAGE_KEY = 'homeguard_firebase_config_v1';
@@ -297,6 +301,107 @@ class FirebaseService {
       off(candRef);
       unsub();
     };
+  }
+
+  // Cross-Device Phone Link Sync Listeners & Actions
+  listenNotifications(deviceId: string, callback: (items: SyncedNotification[]) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const notifRef = ref(this.db, `devices/${deviceId}/phoneLink/notifications`);
+    return onValue(notifRef, (snap) => {
+      const val = snap.val();
+      if (!val) {
+        callback([]);
+        return;
+      }
+      const list: SyncedNotification[] = Object.entries(val).map(([id, item]: [string, any]) => ({
+        id,
+        packageName: item?.packageName || '',
+        appName: item?.appName || 'تطبيق',
+        title: item?.title || '',
+        text: item?.text || '',
+        timestamp: Number(item?.timestamp || Date.now()),
+        category: item?.category,
+        isOngoing: Boolean(item?.isOngoing)
+      }));
+      list.sort((a, b) => b.timestamp - a.timestamp);
+      callback(list.slice(0, 150));
+    });
+  }
+
+  listenCallLogs(deviceId: string, callback: (items: CallLogEntry[], updatedAt: number) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const callsRef = ref(this.db, `devices/${deviceId}/phoneLink/calls`);
+    return onValue(callsRef, (snap) => {
+      const val = snap.val();
+      if (!val) {
+        callback([], 0);
+        return;
+      }
+      const rawItems = val.items;
+      const arr: CallLogEntry[] = Array.isArray(rawItems)
+        ? rawItems
+        : rawItems
+        ? Object.values(rawItems)
+        : [];
+      const cleaned = arr
+        .filter((c: any) => c && (c.number || c.name))
+        .map((c: any, idx: number) => ({
+          id: String(c.id || `call_${idx}`),
+          name: String(c.name || 'رقم غير مسجل'),
+          number: String(c.number || ''),
+          type: (c.type || 'incoming') as CallLogEntry['type'],
+          durationSec: Number(c.durationSec || 0),
+          timestamp: Number(c.timestamp || Date.now())
+        }))
+        .sort((a, b) => b.timestamp - a.timestamp);
+      callback(cleaned, Number(val.updatedAt || 0));
+    });
+  }
+
+  listenAppUsage(deviceId: string, callback: (summary: AppUsageSummary | null) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const usageRef = ref(this.db, `devices/${deviceId}/phoneLink/appUsage`);
+    return onValue(usageRef, (snap) => {
+      const val = snap.val();
+      if (!val) {
+        callback(null);
+        return;
+      }
+      const rawApps = val.apps;
+      const apps = (Array.isArray(rawApps) ? rawApps : rawApps ? Object.values(rawApps) : [])
+        .map((a: any) => ({
+          packageName: String(a.packageName || ''),
+          appName: String(a.appName || 'تطبيق'),
+          durationMs: Number(a.durationMs || 0),
+          lastTimeUsed: Number(a.lastTimeUsed || 0)
+        }))
+        .sort((a, b) => b.durationMs - a.durationMs);
+      callback({
+        updatedAt: Number(val.updatedAt || Date.now()),
+        totalDurationMs: Number(val.totalDurationMs || 0),
+        apps
+      });
+    });
+  }
+
+  listenPhoneLinkSettings(deviceId: string, callback: (settings: PhoneLinkSettings | null) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const settingsRef = ref(this.db, `devices/${deviceId}/phoneLink/settings`);
+    return onValue(settingsRef, (snap) => {
+      callback(snap.val());
+    });
+  }
+
+  async clearSyncedNotifications(deviceId: string): Promise<void> {
+    if (!this.db) return;
+    await remove(ref(this.db, `devices/${deviceId}/phoneLink/notifications`));
+    await this.sendCommand(deviceId, 'clear_notifications');
+  }
+
+  async setNotificationSync(deviceId: string, enabled: boolean): Promise<void> {
+    if (!this.db) return;
+    await set(ref(this.db, `devices/${deviceId}/phoneLink/settings/notificationSyncEnabled`), enabled);
+    await this.sendCommand(deviceId, 'set_notification_sync', { enabled });
   }
 }
 

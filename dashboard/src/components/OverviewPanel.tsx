@@ -16,7 +16,10 @@ import {
   Camera,
   Clock,
   Smartphone,
-  Activity
+  Activity,
+  Bell,
+  Phone,
+  BarChart3
 } from 'lucide-react';
 import { ActiveTab, GeofenceAlert, PairedDevice, SafeZone } from '../types';
 import { calculateDistanceMeters, formatRelativeArabic } from '../utils/geo';
@@ -27,6 +30,9 @@ interface OverviewPanelProps {
   safeZones: SafeZone[];
   alerts: GeofenceAlert[];
   recordingsCount: number;
+  notificationsCount: number;
+  callsCount: number;
+  totalScreenTimeMs: number;
   onNavigate: (tab: ActiveTab) => void;
   onRefreshLocation: () => void;
 }
@@ -37,9 +43,15 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   safeZones,
   alerts,
   recordingsCount,
+  notificationsCount,
+  callsCount,
+  totalScreenTimeMs,
   onNavigate,
   onRefreshLocation
 }) => {
+  const screenHours = Math.floor(totalScreenTimeMs / 3600000);
+  const screenMins = Math.floor((totalScreenTimeMs % 3600000) / 60000);
+  const screenTimeLabel = screenHours > 0 ? `${screenHours}س ${screenMins}د` : `${screenMins} دقيقة`;
   const { status, location } = device;
 
   const BatteryIcon = status.isCharging
@@ -269,6 +281,39 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
               </div>
               <div className="font-bold text-sm text-slate-100">معرض التسجيلات</div>
               <div className="text-xs text-slate-400 mt-0.5">مشاهدة وتحميل HD</div>
+            </button>
+
+            <button
+              onClick={() => onNavigate('notifications')}
+              className="p-4 rounded-xl bg-[#0F172A] hover:bg-slate-800/90 border border-slate-700/70 hover:border-sky-500/50 transition text-right group cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+                <Bell className="w-5 h-5" />
+              </div>
+              <div className="font-bold text-sm text-slate-100">الإشعارات المتزامنة</div>
+              <div className="text-xs text-slate-400 mt-0.5">{notificationsCount} إشعار محفوظ</div>
+            </button>
+
+            <button
+              onClick={() => onNavigate('calls')}
+              className="p-4 rounded-xl bg-[#0F172A] hover:bg-slate-800/90 border border-slate-700/70 hover:border-emerald-500/50 transition text-right group cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+                <Phone className="w-5 h-5" />
+              </div>
+              <div className="font-bold text-sm text-slate-100">سجل المكالمات</div>
+              <div className="text-xs text-slate-400 mt-0.5">{callsCount} مكالمة أخيرة</div>
+            </button>
+
+            <button
+              onClick={() => onNavigate('wellbeing')}
+              className="p-4 rounded-xl bg-[#0F172A] hover:bg-slate-800/90 border border-slate-700/70 hover:border-violet-500/50 transition text-right group cursor-pointer col-span-2"
+            >
+              <div className="w-10 h-10 rounded-xl bg-violet-500/15 text-violet-400 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <div className="font-bold text-sm text-slate-100">الرفاهية الرقمية ووقت الشاشة</div>
+              <div className="text-xs text-slate-400 mt-0.5">اليوم: {screenTimeLabel}</div>
             </button>
           </div>
         </div>

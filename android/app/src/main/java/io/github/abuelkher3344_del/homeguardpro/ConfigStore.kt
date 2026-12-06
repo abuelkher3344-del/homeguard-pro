@@ -68,4 +68,45 @@ object ConfigStore {
             null
         }
     }
+
+    // Explicit Cross-Device Phone Link Sync Consent & Toggles
+    fun isPhoneLinkConsentAccepted(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("phoneLinkConsentAccepted", false)
+
+    fun setPhoneLinkConsentAccepted(context: Context, accepted: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("phoneLinkConsentAccepted", accepted)
+            .apply()
+    }
+
+    fun isNotificationSyncEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("notificationSyncEnabled", true)
+
+    fun setNotificationSyncEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("notificationSyncEnabled", enabled)
+            .apply()
+    }
+
+    fun isCallLogSyncEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("callLogSyncEnabled", true)
+
+    fun setCallLogSyncEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("callLogSyncEnabled", enabled)
+            .apply()
+    }
+
+    fun isUsageStatsSyncEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean("usageStatsSyncEnabled", true)
+
+    fun setUsageStatsSyncEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("usageStatsSyncEnabled", enabled)
+            .apply()
+    }
 }
