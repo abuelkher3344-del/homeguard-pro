@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.abuelkher3344_del.homeguardpro",
+      "sha256_cert_fingerprints": [
+        "FC:8D:24:68:6A:25:C5:85:B2:DA:9E:A8:A5:CF:3D:4C:21:43:5D:36:2C:9C:22:20:98:67:16:65:0E:96:5B:D1"
+      ]
+    }
+  }
+]
