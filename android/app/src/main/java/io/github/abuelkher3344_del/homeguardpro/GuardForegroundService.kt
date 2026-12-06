@@ -1,0 +1,262 @@
+package io.github.abuelkher3344_del.homeguardpro
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.ValueEventListener
+
+class GuardForegroundService : Service(), LocationListener {
+
+    companion object {
+        const val CHANNEL_ID = "homeguard_active_channel"
+        const val NOTIF_ID = 7001
+        @Volatile
+        var isRunning: Boolean = false
+    }
+
+    private var config: GuardConfig? = null
+    private var streamer: WebRTCStreamer? = null
+    private var audioRecorder: MediaRecorderHelper? = null
+    private var commandListener: ValueEventListener? = null
+    private var lastHandledCommandId: String? = null
+    private var locationManager: LocationManager? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val heartbeatRunnable = object : Runnable {
+        override fun run() {
+            pushDeviceStatus()
+            handler.postDelayed(this, 20_000L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val cfg = ConfigStore.load(this)
+        if (cfg == null || !cfg.isValid()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        config = cfg
+        isRunning = true
+        startForeground(NOTIF_ID, buildNotification("حارس العائلة نشط — متصل بلوحة التحكم"))
+
+        if (FirebaseManager.ensureInitialized(this, cfg)) {
+            FirebaseManager.claimPairing(cfg)
+            streamer = WebRTCStreamer(this, cfg.deviceId)
+            audioRecorder = MediaRecorderHelper(this, cfg.deviceId)
+            startCommandListener(cfg.deviceId)
+            startLocationTracking()
+            handler.removeCallbacks(heartbeatRunnable)
+            handler.post(heartbeatRunnable)
+        }
+
+        return START_STICKY
+    }
+
+    private fun startCommandListener(deviceId: String) {
+        val cmdRef = FirebaseManager.deviceRef(deviceId)?.child("command") ?: return
+        commandListener?.let { cmdRef.removeEventListener(it) }
+
+        commandListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val cmdId = snapshot.child("id").getValue(String::class.java) ?: return
+                if (cmdId == lastHandledCommandId) return
+                lastHandledCommandId = cmdId
+
+                val type = snapshot.child("type").getValue(String::class.java) ?: return
+                val facing = snapshot.child("payload").child("facing").getValue(String::class.java) ?: "back"
+                handleRemoteCommand(deviceId, type, facing)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        cmdRef.addValueEventListener(commandListener!!)
+    }
+
+    private fun handleRemoteCommand(deviceId: String, type: String, facing: String) {
+        when (type) {
+            "start_camera" -> {
+                streamer?.startStream(includeVideo = true, frontCamera = facing == "front")
+                FirebaseManager.updateStatus(deviceId, mapOf("cameraActive" to true, "cameraFacing" to facing))
+            }
+            "stop_camera" -> {
+                streamer?.stopStream()
+                FirebaseManager.updateStatus(deviceId, mapOf("cameraActive" to false))
+            }
+            "switch_camera" -> {
+                streamer?.switchCamera()
+            }
+            "take_snapshot" -> {
+                streamer?.requestSnapshot()
+            }
+            "start_audio" -> {
+                streamer?.startStream(includeVideo = false)
+                FirebaseManager.updateStatus(deviceId, mapOf("audioActive" to true))
+            }
+            "stop_audio" -> {
+                streamer?.stopStream()
+                FirebaseManager.updateStatus(deviceId, mapOf("audioActive" to false))
+            }
+            "start_audio_recording" -> {
+                val started = audioRecorder?.startAudioRecording() == true
+                FirebaseManager.updateStatus(deviceId, mapOf("isRecordingAudio" to started))
+            }
+            "stop_audio_recording" -> {
+                audioRecorder?.stopAudioRecordingAndUpload()
+                FirebaseManager.updateStatus(deviceId, mapOf("isRecordingAudio" to false))
+            }
+            "request_location" -> {
+                pushLastKnownLocation()
+            }
+        }
+    }
+
+    private fun pushDeviceStatus() {
+        val deviceId = config?.deviceId ?: return
+        val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val pct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+        val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+
+        val netType = getNetworkType()
+        FirebaseManager.updateStatus(
+            deviceId,
+            mapOf(
+                "online" to true,
+                "batteryLevel" to pct,
+                "isCharging" to isCharging,
+                "networkType" to netType,
+                "signalStrength" to if (netType == "Offline") 0 else 90,
+                "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
+                "androidVersion" to Build.VERSION.RELEASE,
+                "lastSeen" to System.currentTimeMillis()
+            )
+        )
+    }
+
+    private fun getNetworkType(): String {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return "Offline"
+        val caps = cm.getNetworkCapabilities(network) ?: return "Offline"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "4G/5G"
+            else -> "Online"
+        }
+    }
+
+    private fun startLocationTracking() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        locationManager = lm
+        try {
+            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 15_000L, 10f, this)
+            }
+            if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20_000L, 20f, this)
+            }
+            pushLastKnownLocation()
+        } catch (_: SecurityException) {
+        }
+    }
+
+    private fun pushLastKnownLocation() {
+        val deviceId = config?.deviceId ?: return
+        val lm = locationManager ?: return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+            if (loc != null) {
+                FirebaseManager.updateLocation(deviceId, loc.latitude, loc.longitude, loc.accuracy)
+            }
+        } catch (_: SecurityException) {
+        }
+    }
+
+    override fun onLocationChanged(location: Location) {
+        val deviceId = config?.deviceId ?: return
+        FirebaseManager.updateLocation(deviceId, location.latitude, location.longitude, location.accuracy)
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "حارس العائلة Pro - خدمة الأمان النشطة",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(content: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("حارس العائلة — HomeGuard Pro")
+            .setContentText(content)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setOngoing(true)
+            .setContentIntent(pendingIntent)
+            .build()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        isRunning = false
+        handler.removeCallbacks(heartbeatRunnable)
+        config?.deviceId?.let { id ->
+            commandListener?.let { FirebaseManager.deviceRef(id)?.child("command")?.removeEventListener(it) }
+            FirebaseManager.updateStatus(id, mapOf("online" to false, "cameraActive" to false, "audioActive" to false))
+        }
+        try {
+            locationManager?.removeUpdates(this)
+        } catch (_: Exception) {
+        }
+        streamer?.stopStream()
+        audioRecorder?.stopAudioRecordingAndUpload()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

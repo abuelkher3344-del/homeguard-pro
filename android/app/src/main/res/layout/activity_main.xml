@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/hg_bg"
+    android:layoutDirection="rtl"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <!-- Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="16dp">
+
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:src="@mipmap/ic_launcher"
+                android:contentDescription="@string/app_name" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="حارس العائلة وكاميرا الأمان"
+                    android:textColor="@color/hg_text_primary"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="HomeGuard Pro • بموافقة المستخدم"
+                    android:textColor="@color/hg_sky"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Card 1: Clear System Permissions Setup -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:layout_marginBottom="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="1. إعداد الأذونات النظامية"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="يعمل التطبيق بشكل شفاف وبموافقتك الكاملة مع إشعار دائم أثناء النشاط. يرجى منح أذونات الكاميرا والمايكروفون والموقع:"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvPermissionsStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="جاري فحص الأذونات..."
+                android:textColor="@color/hg_amber"
+                android:textSize="13sp"
+                android:lineSpacingExtra="4dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnGrantPermissions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="منح الأذونات المطلوبة الآن"
+                android:textColor="@color/hg_bg"
+                android:textStyle="bold"
+                app:backgroundTint="@color/hg_sky"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+
+        <!-- Card 2: Easy 1-Second QR Pairing -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:layout_marginBottom="14dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="2. الربط السهل مع لوحة التحكم (QR)"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvPairingInfo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="غير مرتبط بعد — امسح كود QR من لوحة تحكم الويب للربط خلال ثانية واحدة."
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnScanQr"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="12dp"
+                android:text="مسح كود QR من لوحة التحكم"
+                android:textColor="@color/hg_bg"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/hg_emerald"
+                app:cornerRadius="12dp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="أو الربط اليدوي برمز من 6 أرقام:"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="12sp" />
+
+            <EditText
+                android:id="@+id/etPairingCode"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="6dp"
+                android:background="@color/hg_bg"
+                android:hint="رمز الربط (6 أرقام)"
+                android:inputType="number"
+                android:maxLength="6"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/hg_text_primary"
+                android:textColorHint="@color/hg_text_secondary"
+                android:textSize="14sp" />
+
+            <EditText
+                android:id="@+id/etDatabaseUrl"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="8dp"
+                android:background="@color/hg_bg"
+                android:hint="رابط Firebase Realtime Database URL"
+                android:inputType="textUri"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/hg_text_primary"
+                android:textColorHint="@color/hg_text_secondary"
+                android:textSize="13sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnManualPair"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="ربط يدوي بالرمز"
+                android:textColor="@color/hg_sky"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/hg_border" />
+        </LinearLayout>
+
+        <!-- Card 3: Active Guard Service Control -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="3. حالة الحارس والاتصال المباشر"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvGuardStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="الحالة: متوقف حالياً"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="13sp"
+                android:lineSpacingExtra="4dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnToggleGuard"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="12dp"
+                android:text="تشغيل وضع كاميرا الأمان والتتبع"
+                android:textColor="@color/hg_bg"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/hg_sky"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>

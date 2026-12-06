@@ -1,0 +1,2 @@
+-keep class org.webrtc.** { *; }
+-keep class io.github.abuelkher3344_del.homeguardpro.** { *; }
