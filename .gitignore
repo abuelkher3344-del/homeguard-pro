@@ -10,3 +10,9 @@ android/local.properties
 *.aab
 signing-info.txt
 .DS_Store
+
+.kotlin/
+
+*.tsbuildinfo
+
+*.log
