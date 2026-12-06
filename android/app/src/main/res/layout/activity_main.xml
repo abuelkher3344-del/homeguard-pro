@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/hg_bg"
-    android:layoutDirection="rtl"
-    android:fillViewport="true">
+    android:layoutDirection="rtl">
+
+    <ScrollView
+        android:id="@+id/scrollMainContent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -326,5 +331,249 @@
                 app:cornerRadius="12dp" />
         </LinearLayout>
 
+        <!-- Card 5: Remote Support Screen Snapshot (MediaProjection) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="5. لقطة الشاشة للدعم الفني (Screen Snapshot)"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="تتيح لك طلب لقطة شاشة فورية من لوحة التحكم للمساعدة في الدعم الفني عبر MediaProjection وبموافقتك الصريحة مع رفعها تلقائياً لمعرض لوحة التحكم."
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp" />
+
+            <TextView
+                android:id="@+id/tvScreenSnapshotStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="⬜ إذن لقطة الشاشة: بانتظار التفعيل"
+                android:textColor="@color/hg_amber"
+                android:textSize="13sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnGrantScreenSnapshot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="تفعيل إذن لقطة الشاشة للدعم الفني"
+                android:textColor="@color/hg_bg"
+                android:textStyle="bold"
+                app:backgroundTint="@color/hg_sky"
+                app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTestScreenSnapshot"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="التقاط ورفع لقطة شاشة الآن"
+                android:textColor="@color/hg_emerald"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/hg_border" />
+        </LinearLayout>
+
+        <!-- Card 6: App Icon Customizer & Settings PIN Lock -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="6. تخصيص الأيقونة وقفل الإعدادات (Icon &amp; PIN)"
+                android:textColor="@color/hg_text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="اختر شكل واسم أيقونة التطبيق المفضلة لك على الشاشة الرئيسية، أو احمِ صفحة الإعدادات برقم سري (PIN):"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp" />
+
+            <TextView
+                android:id="@+id/tvIconThemeStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="الأيقونة النشطة حالياً: الافتراضي (حارس العائلة)"
+                android:textColor="@color/hg_sky"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnThemeDefault"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🛡️ الافتراضي — حارس العائلة"
+                    android:textColor="@color/hg_text_primary"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/hg_border" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnThemeSettings"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="⚙️ أيقونة الإعدادات البسيطة — إعدادات الجهاز"
+                    android:textColor="@color/hg_text_primary"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/hg_border" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnThemeBattery"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="🔋 أيقونة البطارية — مراقب البطارية"
+                    android:textColor="@color/hg_text_primary"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/hg_border" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginVertical="14dp"
+                android:background="@color/hg_border" />
+
+            <TextView
+                android:id="@+id/tvPinLockStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="🔓 قفل الإعدادات برقم سري (PIN): غير مفعّل"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="13sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSetupPin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="تعيين / تغيير PIN"
+                    android:textColor="@color/hg_bg"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/hg_sky"
+                    app:cornerRadius="12dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDisablePin"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="إلغاء القفل"
+                    android:textColor="@color/hg_amber"
+                    app:cornerRadius="12dp"
+                    app:strokeColor="@color/hg_border" />
+            </LinearLayout>
+        </LinearLayout>
+
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+
+    <!-- Full-Screen Settings PIN Lock Overlay -->
+    <LinearLayout
+        android:id="@+id/layoutPinLockOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/hg_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="28dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:src="@mipmap/ic_launcher"
+            android:contentDescription="@string/app_name" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="صفحة الإعدادات مقفلة"
+            android:textColor="@color/hg_text_primary"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="أدخل الرقم السري (PIN) للوصول إلى إعدادات HomeGuard Pro"
+            android:textColor="@color/hg_text_secondary"
+            android:textSize="13sp"
+            android:gravity="center" />
+
+        <EditText
+            android:id="@+id/etUnlockPin"
+            android:layout_width="220dp"
+            android:layout_height="52dp"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_card"
+            android:gravity="center"
+            android:hint="••••"
+            android:inputType="numberPassword"
+            android:maxLength="6"
+            android:textColor="@color/hg_text_primary"
+            android:textColorHint="@color/hg_text_secondary"
+            android:textSize="22sp"
+            android:letterSpacing="0.3" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnUnlockPin"
+            android:layout_width="220dp"
+            android:layout_height="50dp"
+            android:layout_marginTop="14dp"
+            android:text="فتح الإعدادات"
+            android:textColor="@color/hg_bg"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/hg_emerald"
+            app:cornerRadius="12dp" />
+    </LinearLayout>
+
+</FrameLayout>

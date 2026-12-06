@@ -211,6 +211,8 @@ export default function App() {
   const [callsUpdatedAt, setCallsUpdatedAt] = useState<number>(Date.now() - 300000);
   const [appUsage, setAppUsage] = useState<AppUsageSummary>(DEMO_USAGE);
   const [phoneLinkSettings, setPhoneLinkSettings] = useState<PhoneLinkSettings>(DEFAULT_PHONE_LINK_SETTINGS);
+  const [isRequestingSnapshot, setIsRequestingSnapshot] = useState<boolean>(false);
+  const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
   const zoneInsideMapRef = useRef<Record<string, boolean>>({});
 
   // Persist safe zones locally & sync to Firebase when live
@@ -397,6 +399,79 @@ export default function App() {
     }
   };
 
+  const handleRequestScreenSnapshot = async () => {
+    setIsRequestingSnapshot(true);
+    setActiveTab('gallery');
+    if (isLiveMode && firebaseService.isConnected()) {
+      try {
+        await firebaseService.sendCommand(device.id, 'take_screen_snapshot');
+        setSnapshotNotice(
+          device.status.screenCaptureReady
+            ? 'تم إرسال طلب لقطة شاشة فورية للهاتف — ستظهر الصورة هنا تلقائياً فور رفعها إلى Firebase Storage ✓'
+            : 'تم إرسال الطلب للهاتف — إذا لم تكن قد منحت إذن MediaProjection بعد، سيظهر إشعار على الهاتف للموافقة الفورية.'
+        );
+      } catch {
+        setSnapshotNotice('تعذّر إرسال الطلب حالياً — تأكد من اتصال Firebase.');
+      } finally {
+        setTimeout(() => setIsRequestingSnapshot(false), 1200);
+      }
+      return;
+    }
+
+    // Demo Mode: Generate a crisp sample support screen snapshot on canvas
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 720;
+      canvas.height = 1280;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const grad = ctx.createLinearGradient(0, 0, 720, 1280);
+        grad.addColorStop(0, '#0F172A');
+        grad.addColorStop(1, '#1E293B');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 720, 1280);
+
+        ctx.fillStyle = '#38BDF8';
+        ctx.font = 'bold 42px Cairo, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('HomeGuard Pro — Support Snapshot', 360, 180);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '28px Cairo, sans-serif';
+        ctx.fillText(new Date().toLocaleString('ar-EG'), 360, 240);
+
+        ctx.fillStyle = '#0F172A';
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 3;
+        ctx.fillRect(60, 320, 600, 340);
+        ctx.strokeRect(60, 320, 600, 340);
+
+        ctx.fillStyle = '#34D399';
+        ctx.font = 'bold 34px Cairo, sans-serif';
+        ctx.fillText(`البطارية: ${device.status.batteryLevel}%  •  الشبكة: ${device.status.networkType}`, 360, 420);
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = '28px Cairo, sans-serif';
+        ctx.fillText('لقطة شاشة تجريبية للدعم الفني (MediaProjection)', 360, 500);
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillText('بموافقة المستخدم الصريحة ✓', 360, 570);
+      }
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+      const item: RecordingItem = {
+        id: `screen_${Date.now()}`,
+        type: 'snapshot',
+        title: 'لقطة شاشة للدعم الفني (معاينة)',
+        url: dataUrl,
+        sizeBytes: Math.round((dataUrl.length * 3) / 4),
+        timestamp: Date.now()
+      };
+      setRecordings((prev) => [item, ...prev]);
+      setSnapshotNotice('تم التقاط لقطة شاشة معاينة وإضافتها للمعرض ✓ (في الوضع المباشر تُلتقط من شاشة هاتفك عبر MediaProjection).');
+    } finally {
+      setIsRequestingSnapshot(false);
+    }
+  };
+
   const navItems: {
     id: ActiveTab;
     label: string;
@@ -551,6 +626,7 @@ export default function App() {
                 totalScreenTimeMs={appUsage.totalDurationMs}
                 onNavigate={setActiveTab}
                 onRefreshLocation={handleRefreshLocation}
+                onRequestScreenSnapshot={handleRequestScreenSnapshot}
               />
             )}
             {activeTab === 'notifications' && (
@@ -607,7 +683,15 @@ export default function App() {
               />
             )}
             {activeTab === 'gallery' && (
-              <RecordingsGallery recordings={recordings} onDelete={handleDeleteRecording} />
+              <RecordingsGallery
+                recordings={recordings}
+                isLiveMode={isLiveMode}
+                screenCaptureReady={device.status.screenCaptureReady}
+                isRequestingSnapshot={isRequestingSnapshot}
+                snapshotNotice={snapshotNotice}
+                onRequestScreenSnapshot={handleRequestScreenSnapshot}
+                onDelete={handleDeleteRecording}
+              />
             )}
             {activeTab === 'pairing' && (
               <PairingSettingsPanel

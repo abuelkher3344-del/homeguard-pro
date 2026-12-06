@@ -19,7 +19,8 @@ import {
   Activity,
   Bell,
   Phone,
-  BarChart3
+  BarChart3,
+  MonitorSmartphone
 } from 'lucide-react';
 import { ActiveTab, GeofenceAlert, PairedDevice, SafeZone } from '../types';
 import { calculateDistanceMeters, formatRelativeArabic } from '../utils/geo';
@@ -35,6 +36,7 @@ interface OverviewPanelProps {
   totalScreenTimeMs: number;
   onNavigate: (tab: ActiveTab) => void;
   onRefreshLocation: () => void;
+  onRequestScreenSnapshot: () => void;
 }
 
 export const OverviewPanel: React.FC<OverviewPanelProps> = ({
@@ -47,7 +49,8 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   callsCount,
   totalScreenTimeMs,
   onNavigate,
-  onRefreshLocation
+  onRefreshLocation,
+  onRequestScreenSnapshot
 }) => {
   const screenHours = Math.floor(totalScreenTimeMs / 3600000);
   const screenMins = Math.floor((totalScreenTimeMs % 3600000) / 60000);
@@ -120,7 +123,14 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={onRequestScreenSnapshot}
+            className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <MonitorSmartphone className="w-4 h-4" />
+            لقطة شاشة للدعم الفني
+          </button>
           <button
             onClick={() => onNavigate('camera')}
             className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer"

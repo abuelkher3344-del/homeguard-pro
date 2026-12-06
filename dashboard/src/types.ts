@@ -22,6 +22,7 @@ export interface DeviceStatus {
   lastSeen: number;
   model?: string;
   androidVersion?: string;
+  screenCaptureReady?: boolean;
 }
 
 export interface LocationPoint {
@@ -146,4 +147,5 @@ export type RemoteCommandType =
   | 'request_location'
   | 'sync_phone_link'
   | 'set_notification_sync'
-  | 'clear_notifications';
+  | 'clear_notifications'
+  | 'take_screen_snapshot';

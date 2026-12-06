@@ -1,14 +1,27 @@
 import React, { useState } from 'react';
-import { Video, Mic, Image as ImageIcon, Download, Trash2, FolderOpen, X } from 'lucide-react';
+import { Video, Mic, Image as ImageIcon, Download, Trash2, FolderOpen, X, MonitorSmartphone, Loader2 } from 'lucide-react';
 import { RecordingItem } from '../types';
 import { formatArabicTime, formatBytes, formatDuration } from '../utils/geo';
 
 interface RecordingsGalleryProps {
   recordings: RecordingItem[];
+  isLiveMode: boolean;
+  screenCaptureReady?: boolean;
+  isRequestingSnapshot?: boolean;
+  snapshotNotice?: string | null;
+  onRequestScreenSnapshot: () => void;
   onDelete: (item: RecordingItem) => void;
 }
 
-export const RecordingsGallery: React.FC<RecordingsGalleryProps> = ({ recordings, onDelete }) => {
+export const RecordingsGallery: React.FC<RecordingsGalleryProps> = ({
+  recordings,
+  isLiveMode,
+  screenCaptureReady,
+  isRequestingSnapshot,
+  snapshotNotice,
+  onRequestScreenSnapshot,
+  onDelete
+}) => {
   const [filter, setFilter] = useState<'all' | 'video' | 'audio' | 'snapshot'>('all');
   const [previewImage, setPreviewImage] = useState<RecordingItem | null>(null);
 
@@ -18,20 +31,54 @@ export const RecordingsGallery: React.FC<RecordingsGalleryProps> = ({ recordings
     { id: 'all', label: `الكل (${recordings.length})` },
     { id: 'video', label: `فيديو HD (${recordings.filter((r) => r.type === 'video').length})` },
     { id: 'audio', label: `صوت (${recordings.filter((r) => r.type === 'audio').length})` },
-    { id: 'snapshot', label: `صور (${recordings.filter((r) => r.type === 'snapshot').length})` }
+    { id: 'snapshot', label: `صور ولقطات شاشة (${recordings.filter((r) => r.type === 'snapshot').length})` }
   ] as const;
 
   return (
-    <div className="space-y-4 pb-6">
-      {/* Filter Header */}
-      <div className="rounded-2xl bg-[#1E293B] border border-slate-700/70 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-100">معرض التسجيلات واللقطات السحابي</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            جميع مقاطع الفيديو HD والمقاطع الصوتية والصور الفورية المحفوظة في Firebase Storage
-          </p>
+    <div className="space-y-4 pb-6 w-full">
+      {/* Filter Header + Remote Support Screen Snapshot Action */}
+      <div className="rounded-2xl bg-[#1E293B] border border-slate-700/70 p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-100">معرض التسجيلات ولقطات الشاشة السحابي</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              جميع مقاطع الفيديو HD والمقاطع الصوتية ولقطات الشاشة للدعم الفني المحفوظة في Firebase Storage
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={onRequestScreenSnapshot}
+              disabled={isRequestingSnapshot}
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-l from-sky-500 to-emerald-500 hover:opacity-95 disabled:opacity-60 text-slate-950 font-extrabold text-xs sm:text-sm transition flex items-center gap-2 cursor-pointer shadow-lg shadow-sky-500/15"
+            >
+              {isRequestingSnapshot ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <MonitorSmartphone className="w-4 h-4" />
+              )}
+              طلب لقطة شاشة للدعم الفني
+            </button>
+            {isLiveMode && (
+              <span
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-xl border ${
+                  screenCaptureReady
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                }`}
+              >
+                {screenCaptureReady ? 'إذن MediaProjection جاهز ✓' : 'يتطلب موافقة الهاتف'}
+              </span>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+
+        {snapshotNotice && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-200 font-semibold">
+            {snapshotNotice}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-700/60">
           {tabs.map((t) => (
             <button
               key={t.id}

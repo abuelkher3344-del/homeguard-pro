@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -31,13 +32,21 @@ class GuardForegroundService : Service(), LocationListener {
     companion object {
         const val CHANNEL_ID = "homeguard_active_channel"
         const val NOTIF_ID = 7001
+        const val SUPPORT_PROMPT_NOTIF_ID = 7002
+        const val ACTION_ATTACH_MEDIA_PROJECTION = "io.github.abuelkher3344_del.homeguardpro.ATTACH_MEDIA_PROJECTION"
+        const val ACTION_CAPTURE_SCREEN_NOW = "io.github.abuelkher3344_del.homeguardpro.CAPTURE_SCREEN_NOW"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
         @Volatile
         var isRunning: Boolean = false
+        @Volatile
+        var isScreenCaptureReady: Boolean = false
     }
 
     private var config: GuardConfig? = null
     private var streamer: WebRTCStreamer? = null
     private var audioRecorder: MediaRecorderHelper? = null
+    private var screenSnapshotHelper: ScreenSnapshotHelper? = null
     private var commandListener: ValueEventListener? = null
     private var lastHandledCommandId: String? = null
     private var locationManager: LocationManager? = null
@@ -71,11 +80,36 @@ class GuardForegroundService : Service(), LocationListener {
             return START_NOT_STICKY
         }
 
+        val alreadyInitialized = isRunning && config?.deviceId == cfg.deviceId
         config = cfg
         isRunning = true
-        startForeground(NOTIF_ID, buildNotification(buildActiveNotificationText()))
 
-        if (FirebaseManager.ensureInitialized(this, cfg)) {
+        if (screenSnapshotHelper == null) {
+            screenSnapshotHelper = ScreenSnapshotHelper(this)
+        }
+
+        val action = intent?.action
+        if (action == ACTION_ATTACH_MEDIA_PROJECTION) {
+            val resCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            @Suppress("DEPRECATION")
+            val resData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+            } else {
+                intent.getParcelableExtra(EXTRA_RESULT_DATA)
+            }
+            if (resData != null) {
+                startForegroundWithTypes(includeMediaProjection = true)
+                val attached = screenSnapshotHelper?.attachProjection(resCode, resData) == true
+                isScreenCaptureReady = attached
+                updateForegroundNotification()
+            } else {
+                startForegroundWithTypes(includeMediaProjection = isScreenCaptureReady)
+            }
+        } else {
+            startForegroundWithTypes(includeMediaProjection = isScreenCaptureReady)
+        }
+
+        if (!alreadyInitialized && FirebaseManager.ensureInitialized(this, cfg)) {
             FirebaseManager.claimPairing(cfg)
             streamer = WebRTCStreamer(this, cfg.deviceId)
             audioRecorder = MediaRecorderHelper(this, cfg.deviceId)
@@ -87,7 +121,39 @@ class GuardForegroundService : Service(), LocationListener {
             handler.post(phoneLinkSyncRunnable)
         }
 
+        if (action == ACTION_CAPTURE_SCREEN_NOW) {
+            screenSnapshotHelper?.captureAndUpload(cfg.deviceId)
+        }
+
         return START_STICKY
+    }
+
+    private fun startForegroundWithTypes(includeMediaProjection: Boolean) {
+        val notif = buildNotification(buildActiveNotificationText())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            var types = 0
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            ) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            }
+            if (includeMediaProjection) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            }
+            if (types != 0) {
+                startForeground(NOTIF_ID, notif, types)
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
     }
 
     private fun buildActiveNotificationText(): String {
@@ -176,7 +242,38 @@ class GuardForegroundService : Service(), LocationListener {
             "clear_notifications" -> {
                 FirebaseManager.clearNotifications(deviceId)
             }
+            "take_screen_snapshot" -> {
+                val helper = screenSnapshotHelper
+                if (helper != null && helper.isReady) {
+                    helper.captureAndUpload(deviceId)
+                } else {
+                    postScreenConsentPromptNotification()
+                    FirebaseManager.updateStatus(deviceId, mapOf("screenCaptureReady" to false))
+                }
+            }
         }
+    }
+
+    private fun postScreenConsentPromptNotification() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("request_screen_snapshot_consent", true)
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            202,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("طلب لقطة شاشة للدعم الفني")
+            .setContentText("اضغط هنا للموافقة على إذن لقطة الشاشة وإرسالها إلى لوحة التحكم")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(SUPPORT_PROMPT_NOTIF_ID, notif)
     }
 
     private fun pushDeviceStatus() {
@@ -199,6 +296,7 @@ class GuardForegroundService : Service(), LocationListener {
                 "signalStrength" to if (netType == "Offline") 0 else 90,
                 "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
                 "androidVersion" to Build.VERSION.RELEASE,
+                "screenCaptureReady" to (screenSnapshotHelper?.isReady == true),
                 "lastSeen" to System.currentTimeMillis()
             )
         )
@@ -287,8 +385,11 @@ class GuardForegroundService : Service(), LocationListener {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        isScreenCaptureReady = false
         handler.removeCallbacks(heartbeatRunnable)
         handler.removeCallbacks(phoneLinkSyncRunnable)
+        screenSnapshotHelper?.release()
+        screenSnapshotHelper = null
         config?.deviceId?.let { id ->
             commandListener?.let { FirebaseManager.deviceRef(id)?.child("command")?.removeEventListener(it) }
             FirebaseManager.updateStatus(id, mapOf("online" to false, "cameraActive" to false, "audioActive" to false))

@@ -1,11 +1,17 @@
 package io.github.abuelkher3344_del.homeguardpro
 
 import android.Manifest
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -16,6 +22,45 @@ import io.github.abuelkher3344_del.homeguardpro.databinding.ActivityMainBinding
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private var isPinUnlockedThisSession: Boolean = false
+    private var captureAfterConsent: Boolean = false
+
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            val cfg = ConfigStore.load(this)
+            if (cfg == null) {
+                Toast.makeText(this, "يرجى ربط الجهاز بلوحة التحكم أولاً", Toast.LENGTH_SHORT).show()
+                return@registerForActivityResult
+            }
+            val serviceIntent = Intent(this, GuardForegroundService::class.java).apply {
+                action = GuardForegroundService.ACTION_ATTACH_MEDIA_PROJECTION
+                putExtra(GuardForegroundService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(GuardForegroundService.EXTRA_RESULT_DATA, result.data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+            Toast.makeText(this, "تم تفعيل إذن لقطة الشاشة للدعم الفني ✓", Toast.LENGTH_LONG).show()
+            if (captureAfterConsent) {
+                captureAfterConsent = false
+                binding.root.postDelayed({
+                    val snapIntent = Intent(this, GuardForegroundService::class.java).apply {
+                        action = GuardForegroundService.ACTION_CAPTURE_SCREEN_NOW
+                    }
+                    startService(snapIntent)
+                    Toast.makeText(this, "جاري التقاط ورفع لقطة الشاشة...", Toast.LENGTH_SHORT).show()
+                }, 900)
+            }
+            binding.root.postDelayed({ refreshUI() }, 500)
+        } else {
+            captureAfterConsent = false
+            Toast.makeText(this, "تم إلغاء إذن لقطة الشاشة", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -101,7 +146,139 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupPhoneLinkControls()
+        setupScreenSnapshotControls()
+        setupIconCustomizerAndPinControls()
+        updatePinOverlayVisibility()
         refreshUI()
+
+        if (intent?.getBooleanExtra("request_screen_snapshot_consent", false) == true) {
+            captureAfterConsent = true
+            requestScreenCaptureConsent()
+        }
+    }
+
+    private fun setupScreenSnapshotControls() {
+        binding.btnGrantScreenSnapshot.setOnClickListener {
+            captureAfterConsent = false
+            requestScreenCaptureConsent()
+        }
+
+        binding.btnTestScreenSnapshot.setOnClickListener {
+            val cfg = ConfigStore.load(this)
+            if (cfg == null) {
+                Toast.makeText(this, "يرجى ربط الجهاز بلوحة التحكم أولاً", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!GuardForegroundService.isScreenCaptureReady) {
+                captureAfterConsent = true
+                requestScreenCaptureConsent()
+                return@setOnClickListener
+            }
+            val snapIntent = Intent(this, GuardForegroundService::class.java).apply {
+                action = GuardForegroundService.ACTION_CAPTURE_SCREEN_NOW
+            }
+            startService(snapIntent)
+            Toast.makeText(this, "جاري التقاط ورفع لقطة الشاشة إلى المعرض ✓", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun requestScreenCaptureConsent() {
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
+    }
+
+    private fun setupIconCustomizerAndPinControls() {
+        binding.btnThemeDefault.setOnClickListener { applyAppIconTheme("default") }
+        binding.btnThemeSettings.setOnClickListener { applyAppIconTheme("settings") }
+        binding.btnThemeBattery.setOnClickListener { applyAppIconTheme("battery") }
+
+        binding.btnSetupPin.setOnClickListener { showSetPinDialog() }
+        binding.btnDisablePin.setOnClickListener {
+            if (!ConfigStore.isPinLockEnabled(this)) {
+                Toast.makeText(this, "القفل بالرقم السري غير مفعّل أصلاً", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            ConfigStore.clearPin(this)
+            isPinUnlockedThisSession = true
+            Toast.makeText(this, "تم إلغاء قفل الإعدادات بالرقم السري", Toast.LENGTH_SHORT).show()
+            refreshUI()
+        }
+
+        binding.btnUnlockPin.setOnClickListener {
+            val entered = binding.etUnlockPin.text.toString().trim()
+            if (ConfigStore.verifyPin(this, entered)) {
+                isPinUnlockedThisSession = true
+                binding.etUnlockPin.setText("")
+                updatePinOverlayVisibility()
+                Toast.makeText(this, "تم فتح الإعدادات ✓", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "الرقم السري غير صحيح، حاول مرة أخرى", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun applyAppIconTheme(theme: String) {
+        val pkg = packageName
+        val aliases = mapOf(
+            "default" to "$pkg.MainActivityDefault",
+            "settings" to "$pkg.MainActivitySettingsTheme",
+            "battery" to "$pkg.MainActivityBatteryTheme"
+        )
+        val pm = packageManager
+        aliases.forEach { (key, className) ->
+            val state = if (key == theme) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            pm.setComponentEnabledSetting(
+                ComponentName(this, className),
+                state,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+        ConfigStore.setSelectedIconTheme(this, theme)
+        val label = when (theme) {
+            "settings" -> "إعدادات الجهاز"
+            "battery" -> "مراقب البطارية"
+            else -> "حارس العائلة"
+        }
+        Toast.makeText(
+            this,
+            "تم تغيير أيقونة واسم التطبيق إلى «$label» ✓ (قد يستغرق اللانشر بضع ثوانٍ للتحديث)",
+            Toast.LENGTH_LONG
+        ).show()
+        refreshUI()
+    }
+
+    private fun showSetPinDialog() {
+        val input = EditText(this).apply {
+            hint = "أدخل رقماً سرياً (4 إلى 6 أرقام)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setPadding(48, 32, 48, 32)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("تعيين الرقم السري لقفل الإعدادات")
+            .setMessage("سيُطلب هذا الرقم السري عند فتح صفحة إعدادات HomeGuard Pro.")
+            .setView(input)
+            .setPositiveButton("حفظ الرقم السري") { _, _ ->
+                val pin = input.text.toString().trim()
+                if (pin.length < 4 || pin.length > 6) {
+                    Toast.makeText(this, "يرجى إدخال رقم سري مكون من 4 إلى 6 أرقام", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                ConfigStore.setPin(this, pin)
+                isPinUnlockedThisSession = true
+                Toast.makeText(this, "تم تفعيل قفل الإعدادات بالرقم السري ✓", Toast.LENGTH_SHORT).show()
+                refreshUI()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun updatePinOverlayVisibility() {
+        val shouldLock = ConfigStore.isPinLockEnabled(this) && !isPinUnlockedThisSession
+        binding.layoutPinLockOverlay.visibility = if (shouldLock) View.VISIBLE else View.GONE
     }
 
     private fun setupPhoneLinkControls() {
@@ -191,7 +368,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        updatePinOverlayVisibility()
         refreshUI()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (ConfigStore.isPinLockEnabled(this)) {
+            isPinUnlockedThisSession = false
+        }
     }
 
     private fun startGuardService() {
@@ -270,5 +455,29 @@ class MainActivity : AppCompatActivity() {
             append(if (callPermOk) "✅ إذن سجل المكالمات: مفعّل\n" else "⬜ إذن سجل المكالمات: بانتظار الموافقة\n")
             append(if (usagePermOk) "✅ إذن وقت الشاشة (UsageStats): مفعّل" else "⬜ إذن وقت الشاشة (UsageStats): بانتظار التفعيل")
         }
+
+        // Screen Snapshot Status
+        binding.tvScreenSnapshotStatus.text = if (GuardForegroundService.isScreenCaptureReady) {
+            "🟢 إذن لقطة الشاشة للدعم الفني: مفعّل وجاهز للطلب عن بُعد"
+        } else {
+            "⬜ إذن لقطة الشاشة: بانتظار موافقتك عبر MediaProjection"
+        }
+
+        // App Icon Customizer & PIN Lock Status
+        val activeTheme = ConfigStore.getSelectedIconTheme(this)
+        val themeLabel = when (activeTheme) {
+            "settings" -> "أيقونة الإعدادات البسيطة (إعدادات الجهاز)"
+            "battery" -> "أيقونة البطارية (مراقب البطارية)"
+            else -> "الافتراضي (حارس العائلة)"
+        }
+        binding.tvIconThemeStatus.text = "الأيقونة النشطة حالياً: $themeLabel"
+
+        val pinOn = ConfigStore.isPinLockEnabled(this)
+        binding.tvPinLockStatus.text = if (pinOn) {
+            "🔒 قفل الإعدادات برقم سري (PIN): مفعّل"
+        } else {
+            "🔓 قفل الإعدادات برقم سري (PIN): غير مفعّل"
+        }
+        binding.btnDisablePin.isEnabled = pinOn
     }
 }

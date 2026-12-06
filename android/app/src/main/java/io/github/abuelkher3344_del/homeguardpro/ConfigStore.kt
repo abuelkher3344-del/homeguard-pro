@@ -109,4 +109,47 @@ object ConfigStore {
             .putBoolean("usageStatsSyncEnabled", enabled)
             .apply()
     }
+
+    // App Icon Customizer (default | settings | battery)
+    fun getSelectedIconTheme(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("selectedIconTheme", "default") ?: "default"
+
+    fun setSelectedIconTheme(context: Context, theme: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("selectedIconTheme", theme)
+            .apply()
+    }
+
+    // Settings PIN Lock (stored as SHA-256 hash)
+    fun isPinLockEnabled(context: Context): Boolean {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return p.getBoolean("pinLockEnabled", false) && !p.getString("pinHash", "").isNullOrBlank()
+    }
+
+    fun setPin(context: Context, pin: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("pinLockEnabled", true)
+            .putString("pinHash", sha256(pin))
+            .apply()
+    }
+
+    fun clearPin(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("pinLockEnabled", false)
+            .remove("pinHash")
+            .apply()
+    }
+
+    fun verifyPin(context: Context, pin: String): Boolean {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("pinHash", "") ?: ""
+        return saved.isNotBlank() && saved == sha256(pin)
+    }
+
+    private fun sha256(input: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
 }
