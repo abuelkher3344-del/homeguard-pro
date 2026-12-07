@@ -22,12 +22,15 @@ import {
   BarChart3,
   MonitorSmartphone
 } from 'lucide-react';
-import { ActiveTab, GeofenceAlert, PairedDevice, SafeZone } from '../types';
+import { ActiveTab, GeofenceAlert, LiveDeviceSummary, PairedDevice, SafeZone } from '../types';
 import { calculateDistanceMeters, formatRelativeArabic } from '../utils/geo';
 
 interface OverviewPanelProps {
   device: PairedDevice;
   isLiveMode: boolean;
+  isUsingLiveDevice: boolean;
+  liveDevices: LiveDeviceSummary[];
+  onSelectDevice: (deviceId: string) => void;
   safeZones: SafeZone[];
   alerts: GeofenceAlert[];
   recordingsCount: number;
@@ -42,6 +45,9 @@ interface OverviewPanelProps {
 export const OverviewPanel: React.FC<OverviewPanelProps> = ({
   device,
   isLiveMode,
+  isUsingLiveDevice,
+  liveDevices,
+  onSelectDevice,
   safeZones,
   alerts,
   recordingsCount,
@@ -84,6 +90,54 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
 
   return (
     <div className="space-y-5 pb-6">
+      {/* Live Connected Devices Bar (from Firebase RTDB) */}
+      {isLiveMode && liveDevices.length > 0 && (
+        <div className="rounded-2xl bg-[#1E293B] border border-emerald-500/30 p-3.5 sm:p-4">
+          <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+              <h3 className="text-xs sm:text-sm font-extrabold text-emerald-300">
+                الأجهزة المرتبطة حياً من Firebase ({liveDevices.length})
+              </h3>
+            </div>
+            <span className="text-[11px] text-slate-400">اضغط على أي جهاز لعرض بياناته الحية فوراً</span>
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {liveDevices.map((d) => {
+              const selected = d.id === device.id;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => onSelectDevice(d.id)}
+                  className={`shrink-0 px-3.5 py-2 rounded-xl border text-right transition flex items-center gap-2.5 cursor-pointer ${
+                    selected
+                      ? 'bg-emerald-500/15 border-emerald-400/60 text-slate-100 shadow-sm'
+                      : 'bg-[#0F172A] border-slate-700/80 text-slate-300 hover:border-sky-500/50'
+                  }`}
+                >
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      d.online ? 'bg-emerald-400' : 'bg-slate-500'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold truncate max-w-[180px]">{d.name}</div>
+                    <div className="text-[10px] text-slate-400 flex items-center gap-2">
+                      <span>🔋 {d.batteryLevel}%</span>
+                      <span>• {d.networkType}</span>
+                      <span dir="ltr" className="font-mono opacity-75">
+                        {d.id}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Top Status Banner */}
       <div className="rounded-2xl bg-[#1E293B] border border-slate-700/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -109,9 +163,13 @@ export const OverviewPanel: React.FC<OverviewPanelProps> = ({
               >
                 {status.online ? 'متصل الآن' : 'غير متصل'}
               </span>
-              {!isLiveMode && (
+              {isUsingLiveDevice ? (
+                <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                  ● جهاز حي من Firebase
+                </span>
+              ) : (
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  وضع المعاينة التجريبي
+                  {isLiveMode ? 'وضع تجريبي (بانتظار جهاز متصل)' : 'وضع المعاينة التجريبي'}
                 </span>
               )}
             </div>

@@ -76,6 +76,17 @@ export interface PairedDevice {
   locationHistory: LocationPoint[];
 }
 
+export interface LiveDeviceSummary {
+  id: string;
+  name: string;
+  model?: string;
+  online: boolean;
+  batteryLevel: number;
+  isCharging: boolean;
+  networkType: string;
+  lastSeen: number;
+}
+
 export interface SyncedNotification {
   id: string;
   packageName: string;
@@ -98,6 +109,21 @@ export interface CallLogEntry {
   timestamp: number;
 }
 
+export interface SmsMessageEntry {
+  id: string;
+  senderName: string;
+  address: string;
+  body: string;
+  type: 'inbox' | 'sent';
+  timestamp: number;
+}
+
+export interface ContactEntry {
+  id: string;
+  name: string;
+  number: string;
+}
+
 export interface AppUsageEntry {
   packageName: string;
   appName: string;
@@ -118,6 +144,8 @@ export interface PhoneLinkSettings {
   usageStatsSyncEnabled: boolean;
   notificationAccessGranted: boolean;
   callLogGranted: boolean;
+  smsGranted?: boolean;
+  contactsGranted?: boolean;
   usageStatsGranted: boolean;
   updatedAt: number;
 }
@@ -126,6 +154,7 @@ export type ActiveTab =
   | 'overview'
   | 'notifications'
   | 'calls'
+  | 'messages'
   | 'wellbeing'
   | 'camera'
   | 'audio'

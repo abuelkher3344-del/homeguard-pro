@@ -76,6 +76,8 @@ class MainActivity : AppCompatActivity() {
             val parsed = ConfigStore.parseQrPayload(payload)
             if (parsed != null) {
                 ConfigStore.save(this, parsed)
+                binding.etPairingCode.setText(parsed.pairingCode)
+                binding.etDatabaseUrl.setText(parsed.databaseURL)
                 Toast.makeText(this, "تم ربط الجهاز (${parsed.deviceName}) بنجاح ✓", Toast.LENGTH_LONG).show()
                 startGuardService()
                 refreshUI()
@@ -94,8 +96,23 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // Pre-populate database URL (default permanent URL on fresh installs, editable anytime)
+        val initialCfg = ConfigStore.load(this)
+        binding.etDatabaseUrl.setText(ConfigStore.getEffectiveDatabaseUrl(this))
+        if (initialCfg != null && initialCfg.pairingCode.isNotBlank()) {
+            binding.etPairingCode.setText(initialCfg.pairingCode)
+        }
+
         binding.btnGrantPermissions.setOnClickListener {
             requestAllPermissions()
+        }
+
+        binding.btnCard1NotificationAccess.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "افتح إعدادات النظام > الوصول إلى الإشعارات > حارس العائلة", Toast.LENGTH_LONG).show()
+            }
         }
 
         binding.btnScanQr.setOnClickListener {
@@ -109,18 +126,23 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnManualPair.setOnClickListener {
             val code = binding.etPairingCode.text.toString().trim()
-            val dbUrl = binding.etDatabaseUrl.text.toString().trim()
-            if (code.length != 6 || !dbUrl.startsWith("https://")) {
-                Toast.makeText(this, "أدخل رمزاً من 6 أرقام ورابط Firebase Database صحيح", Toast.LENGTH_SHORT).show()
+            val rawDbUrl = binding.etDatabaseUrl.text.toString().trim()
+            val dbUrl = ConfigStore.normalizeDatabaseUrl(rawDbUrl)
+            if (rawDbUrl.isBlank()) {
+                binding.etDatabaseUrl.setText(dbUrl)
+            }
+            if (code.length != 6 || !code.all { it.isDigit() } || !ConfigStore.isValidDatabaseUrl(dbUrl)) {
+                Toast.makeText(this, "أدخل رمزاً من 6 أرقام ورابط Firebase Database صحيح (يبدأ بـ https://)", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            binding.etDatabaseUrl.setText(dbUrl)
             val cfg = GuardConfig(
                 deviceId = "hg_manual_$code",
                 deviceName = "هاتف الأندرويد ($code)",
                 pairingCode = code,
                 apiKey = "manual-mode",
                 databaseURL = dbUrl,
-                projectId = "homeguard-pro",
+                projectId = ConfigStore.deriveProjectId(dbUrl),
                 storageBucket = "",
                 appId = "1:000000000000:android:homeguard"
             )
@@ -137,7 +159,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 val cfg = ConfigStore.load(this)
                 if (cfg == null) {
-                    Toast.makeText(this, "يرجى مسح كود QR من لوحة التحكم أولاً", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "يرجى ربط الجهاز أولاً بمسح كود QR أو بإدخال رمز الربط (6 أرقام)", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
                 startGuardService()
@@ -393,7 +415,10 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.CAMERA,
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.READ_CONTACTS
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             list.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -412,22 +437,37 @@ class MainActivity : AppCompatActivity() {
         val camOk = hasPermission(Manifest.permission.CAMERA)
         val micOk = hasPermission(Manifest.permission.RECORD_AUDIO)
         val locOk = hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+        val callOk = PhoneLinkSyncHelper.hasCallLogPermission(this)
+        val smsOk = PhoneLinkSyncHelper.hasSmsPermission(this)
+        val contactsOk = PhoneLinkSyncHelper.hasContactsPermission(this)
+        val notifAccessOk = PhoneLinkSyncHelper.hasNotificationListenerPermission(this)
 
         binding.tvPermissionsStatus.text = buildString {
             append(if (camOk) "✅ الكاميرا: مفعّلة\n" else "⬜ الكاميرا: بانتظار الموافقة\n")
             append(if (micOk) "✅ المايكروفون: مفعّل\n" else "⬜ المايكروفون: بانتظار الموافقة\n")
-            append(if (locOk) "✅ الموقع GPS: مفعّل" else "⬜ الموقع GPS: بانتظار الموافقة")
+            append(if (locOk) "✅ الموقع الدقيق (High Accuracy GPS): مفعّل\n" else "⬜ الموقع الدقيق (High Accuracy GPS): بانتظار الموافقة\n")
+            append(if (notifAccessOk) "✅ الوصول إلى الإشعارات (WhatsApp والتطبيقات): مفعّل\n" else "⬜ الوصول إلى الإشعارات (WhatsApp والتطبيقات): بانتظار التفعيل\n")
+            append(if (callOk) "✅ سجل المكالمات (READ_CALL_LOG): مفعّل\n" else "⬜ سجل المكالمات (READ_CALL_LOG): بانتظار الموافقة\n")
+            append(if (smsOk) "✅ الرسائل النصية (READ_SMS): مفعّل\n" else "⬜ الرسائل النصية (READ_SMS): بانتظار الموافقة\n")
+            append(if (contactsOk) "✅ جهات الاتصال (READ_CONTACTS): مفعّل" else "⬜ جهات الاتصال (READ_CONTACTS): بانتظار الموافقة")
         }
 
-        val allGranted = camOk && micOk && locOk
+        val allRuntimeGranted = camOk && micOk && locOk && callOk && smsOk && contactsOk
         binding.btnGrantPermissions.text =
-            if (allGranted) "تم منح جميع الأذونات النظامية ✓" else "منح الأذونات المطلوبة الآن"
+            if (allRuntimeGranted) "تم منح جميع الأذونات النظامية ✓" else "منح الأذونات النظامية المطلوبة الآن"
+        binding.btnCard1NotificationAccess.text =
+            if (notifAccessOk) "تم تفعيل إذن الوصول إلى الإشعارات ✓" else "تفعيل إذن الوصول إلى الإشعارات (WhatsApp والتطبيقات)"
 
         val cfg = ConfigStore.load(this)
+        if (!binding.etDatabaseUrl.hasFocus() && binding.etDatabaseUrl.text.isNullOrBlank()) {
+            binding.etDatabaseUrl.setText(ConfigStore.getEffectiveDatabaseUrl(this))
+        }
         if (cfg != null) {
-            binding.tvPairingInfo.text = "✅ مرتبط بلوحة التحكم: ${cfg.deviceName} (الرمز: ${cfg.pairingCode})"
+            binding.tvPairingInfo.text =
+                "✅ مرتبط بلوحة التحكم: ${cfg.deviceName} (الرمز: ${cfg.pairingCode})\n🔗 قاعدة البيانات: ${cfg.databaseURL}"
         } else {
-            binding.tvPairingInfo.text = "غير مرتبط بعد — امسح كود QR من لوحة تحكم الويب للربط خلال ثانية واحدة."
+            binding.tvPairingInfo.text =
+                "رابط Firebase مُعد ومفعّل تلقائياً — امسح كود QR من لوحة التحكم أو أدخل رمز الربط (6 أرقام) مباشرة."
         }
 
         if (GuardForegroundService.isRunning) {
@@ -453,6 +493,8 @@ class MainActivity : AppCompatActivity() {
             append(if (consentOk) "✅ موافقة المزامنة الصريحة: مفعّلة\n" else "⬜ موافقة المزامنة الصريحة: غير مفعّلة\n")
             append(if (notifPermOk) "✅ إذن قراءة الإشعارات: مفعّل\n" else "⬜ إذن قراءة الإشعارات: بانتظار التفعيل\n")
             append(if (callPermOk) "✅ إذن سجل المكالمات: مفعّل\n" else "⬜ إذن سجل المكالمات: بانتظار الموافقة\n")
+            append(if (smsOk) "✅ إذن الرسائل النصية (SMS): مفعّل\n" else "⬜ إذن الرسائل النصية (SMS): بانتظار الموافقة\n")
+            append(if (contactsOk) "✅ إذن جهات الاتصال: مفعّل\n" else "⬜ إذن جهات الاتصال: بانتظار الموافقة\n")
             append(if (usagePermOk) "✅ إذن وقت الشاشة (UsageStats): مفعّل" else "⬜ إذن وقت الشاشة (UsageStats): بانتظار التفعيل")
         }
 

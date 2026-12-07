@@ -80,9 +80,27 @@ class GuardForegroundService : Service(), LocationListener {
             return START_NOT_STICKY
         }
 
-        val alreadyInitialized = isRunning && config?.deviceId == cfg.deviceId
+        val previousConfig = config
+        val alreadyInitialized = isRunning && previousConfig == cfg
+
+        if (isRunning && previousConfig != null && previousConfig != cfg) {
+            // Clean up listeners/streams tied to previous pairing or database URL
+            commandListener?.let {
+                FirebaseManager.deviceRef(previousConfig.deviceId)?.child("command")?.removeEventListener(it)
+            }
+            commandListener = null
+            lastHandledCommandId = null
+            streamer?.stopStream()
+            streamer = null
+            audioRecorder?.stopAudioRecordingAndUpload()
+            audioRecorder = null
+            try {
+                locationManager?.removeUpdates(this)
+            } catch (_: Exception) {
+            }
+        }
+
         config = cfg
-        isRunning = true
 
         if (screenSnapshotHelper == null) {
             screenSnapshotHelper = ScreenSnapshotHelper(this)
@@ -109,7 +127,13 @@ class GuardForegroundService : Service(), LocationListener {
             startForegroundWithTypes(includeMediaProjection = isScreenCaptureReady)
         }
 
-        if (!alreadyInitialized && FirebaseManager.ensureInitialized(this, cfg)) {
+        if (!alreadyInitialized) {
+            if (!FirebaseManager.ensureInitialized(this, cfg)) {
+                isRunning = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            isRunning = true
             FirebaseManager.claimPairing(cfg)
             streamer = WebRTCStreamer(this, cfg.deviceId)
             audioRecorder = MediaRecorderHelper(this, cfg.deviceId)
@@ -119,6 +143,8 @@ class GuardForegroundService : Service(), LocationListener {
             handler.post(heartbeatRunnable)
             handler.removeCallbacks(phoneLinkSyncRunnable)
             handler.post(phoneLinkSyncRunnable)
+        } else {
+            isRunning = true
         }
 
         if (action == ACTION_CAPTURE_SCREEN_NOW) {
@@ -314,18 +340,25 @@ class GuardForegroundService : Service(), LocationListener {
     }
 
     private fun startLocationTracking() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED
-        ) return
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
 
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         locationManager = lm
         try {
-            if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 15_000L, 10f, this)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                lm.allProviders.contains(LocationManager.FUSED_PROVIDER)
+            ) {
+                lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 12_000L, 5f, this)
+            }
+            if (hasFine && lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 12_000L, 5f, this)
             }
             if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 20_000L, 20f, this)
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 18_000L, 15f, this)
             }
             pushLastKnownLocation()
         } catch (_: SecurityException) {
@@ -335,12 +368,23 @@ class GuardForegroundService : Service(), LocationListener {
     private fun pushLastKnownLocation() {
         val deviceId = config?.deviceId ?: return
         val lm = locationManager ?: return
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED
-        ) return
+        val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) return
         try {
-            val loc = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            val fusedLoc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                lm.allProviders.contains(LocationManager.FUSED_PROVIDER)
+            ) {
+                lm.getLastKnownLocation(LocationManager.FUSED_PROVIDER)
+            } else {
+                null
+            }
+            val loc = fusedLoc
+                ?: (if (hasFine) lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) else null)
                 ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
             if (loc != null) {
                 FirebaseManager.updateLocation(deviceId, loc.latitude, loc.longitude, loc.accuracy)
             }

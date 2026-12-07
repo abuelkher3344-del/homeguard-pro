@@ -1,6 +1,7 @@
 package io.github.abuelkher3344_del.homeguardpro
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONObject
 
 data class GuardConfig(
@@ -13,37 +14,70 @@ data class GuardConfig(
     val storageBucket: String,
     val appId: String
 ) {
-    fun isValid(): Boolean = deviceId.isNotBlank() && databaseURL.isNotBlank() && apiKey.isNotBlank()
+    fun isValid(): Boolean =
+        deviceId.isNotBlank() &&
+            ConfigStore.isValidDatabaseUrl(databaseURL) &&
+            apiKey.isNotBlank()
 }
 
 object ConfigStore {
     private const val PREFS = "homeguard_prefs_v1"
+    const val DEFAULT_DATABASE_URL = "https://homeguard-pro-family-default-rtdb.firebaseio.com"
+    const val DEFAULT_PROJECT_ID = "homeguard-pro-family"
+
+    fun normalizeDatabaseUrl(raw: String?): String {
+        val cleaned = raw?.trim()?.trimEnd('/') ?: ""
+        return cleaned.ifBlank { DEFAULT_DATABASE_URL }
+    }
+
+    fun isValidDatabaseUrl(url: String): Boolean {
+        val cleaned = url.trim()
+        if (!cleaned.startsWith("https://")) return false
+        val host = Uri.parse(cleaned).host
+        return !host.isNullOrBlank() && host.contains('.')
+    }
+
+    fun deriveProjectId(databaseUrl: String): String {
+        val host = Uri.parse(normalizeDatabaseUrl(databaseUrl)).host ?: return DEFAULT_PROJECT_ID
+        val firstSegment = host.substringBefore('.')
+        val stripped = firstSegment.removeSuffix("-default-rtdb")
+        return stripped.ifBlank { DEFAULT_PROJECT_ID }
+    }
+
+    fun getEffectiveDatabaseUrl(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("databaseURL", "") ?: ""
+        return normalizeDatabaseUrl(saved)
+    }
 
     fun save(context: Context, cfg: GuardConfig) {
+        val normalizedUrl = normalizeDatabaseUrl(cfg.databaseURL)
+        val effectiveProjectId = cfg.projectId.trim().ifBlank { deriveProjectId(normalizedUrl) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("deviceId", cfg.deviceId)
-            .putString("deviceName", cfg.deviceName)
-            .putString("pairingCode", cfg.pairingCode)
-            .putString("apiKey", cfg.apiKey)
-            .putString("databaseURL", cfg.databaseURL)
-            .putString("projectId", cfg.projectId)
-            .putString("storageBucket", cfg.storageBucket)
-            .putString("appId", cfg.appId)
+            .putString("deviceId", cfg.deviceId.trim())
+            .putString("deviceName", cfg.deviceName.trim().ifBlank { "هاتف الحماية" })
+            .putString("pairingCode", cfg.pairingCode.trim())
+            .putString("apiKey", cfg.apiKey.trim())
+            .putString("databaseURL", normalizedUrl)
+            .putString("projectId", effectiveProjectId)
+            .putString("storageBucket", cfg.storageBucket.trim())
+            .putString("appId", cfg.appId.trim())
             .apply()
     }
 
     fun load(context: Context): GuardConfig? {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val deviceId = p.getString("deviceId", "") ?: ""
-        val dbUrl = p.getString("databaseURL", "") ?: ""
-        if (deviceId.isBlank() || dbUrl.isBlank()) return null
+        val deviceId = p.getString("deviceId", "")?.trim() ?: ""
+        if (deviceId.isBlank()) return null
+        val dbUrl = normalizeDatabaseUrl(p.getString("databaseURL", ""))
+        val projectId = (p.getString("projectId", "") ?: "").trim().ifBlank { deriveProjectId(dbUrl) }
         return GuardConfig(
             deviceId = deviceId,
             deviceName = p.getString("deviceName", "هاتف الحماية") ?: "هاتف الحماية",
             pairingCode = p.getString("pairingCode", "") ?: "",
             apiKey = p.getString("apiKey", "") ?: "",
             databaseURL = dbUrl,
-            projectId = p.getString("projectId", "") ?: "",
+            projectId = projectId,
             storageBucket = p.getString("storageBucket", "") ?: "",
             appId = p.getString("appId", "") ?: ""
         )
@@ -54,15 +88,17 @@ object ConfigStore {
             val json = JSONObject(raw)
             if (json.optString("app") != "HomeGuardPro") return null
             val fb = json.optJSONObject("fb") ?: return null
+            val dbUrl = normalizeDatabaseUrl(fb.optString("databaseURL"))
+            val projectId = fb.optString("projectId").trim().ifBlank { deriveProjectId(dbUrl) }
             GuardConfig(
-                deviceId = json.optString("deviceId"),
-                deviceName = json.optString("deviceName", "هاتف المنزل"),
-                pairingCode = json.optString("code"),
-                apiKey = fb.optString("apiKey"),
-                databaseURL = fb.optString("databaseURL"),
-                projectId = fb.optString("projectId"),
-                storageBucket = fb.optString("storageBucket"),
-                appId = fb.optString("appId")
+                deviceId = json.optString("deviceId").trim(),
+                deviceName = json.optString("deviceName", "هاتف المنزل").ifBlank { "هاتف المنزل" },
+                pairingCode = json.optString("code").trim(),
+                apiKey = fb.optString("apiKey").trim(),
+                databaseURL = dbUrl,
+                projectId = projectId,
+                storageBucket = fb.optString("storageBucket").trim(),
+                appId = fb.optString("appId").trim()
             ).takeIf { it.isValid() }
         } catch (_: Exception) {
             null

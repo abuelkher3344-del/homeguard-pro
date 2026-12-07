@@ -27,11 +27,23 @@ import {
   SafeZone,
   SyncedNotification,
   CallLogEntry,
+  SmsMessageEntry,
+  ContactEntry,
   AppUsageSummary,
   PhoneLinkSettings
 } from '../types';
 
 const CONFIG_STORAGE_KEY = 'homeguard_firebase_config_v1';
+const DISCONNECTED_KEY = 'homeguard_firebase_manual_disconnect_v1';
+
+export const DEFAULT_DATABASE_URL = 'https://homeguard-pro-family-default-rtdb.firebaseio.com';
+export const DEFAULT_FIREBASE_CONFIG: FirebaseConfigData = {
+  apiKey: 'AIzaSyHomeGuardFamilyDefaultKey',
+  databaseURL: DEFAULT_DATABASE_URL,
+  projectId: 'homeguard-pro-family',
+  storageBucket: 'homeguard-pro-family.firebasestorage.app',
+  appId: '1:000000000000:web:homeguardpro'
+};
 
 class FirebaseService {
   private app: FirebaseApp | null = null;
@@ -40,12 +52,19 @@ class FirebaseService {
   private currentConfig: FirebaseConfigData | null = null;
 
   constructor() {
+    const manuallyDisconnected = localStorage.getItem(DISCONNECTED_KEY) === '1';
     const saved = this.loadSavedConfig();
     if (saved) {
       try {
         this.connect(saved);
       } catch {
         // Ignore invalid saved config until user updates it
+      }
+    } else if (!manuallyDisconnected) {
+      try {
+        this.connect(DEFAULT_FIREBASE_CONFIG, false);
+      } catch {
+        // Fallback silently if browser blocks network/init
       }
     }
   }
@@ -55,8 +74,12 @@ class FirebaseService {
       const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as FirebaseConfigData;
-      if (parsed.apiKey && parsed.databaseURL && parsed.projectId) {
-        return parsed;
+      if (parsed.databaseURL) {
+        return {
+          ...DEFAULT_FIREBASE_CONFIG,
+          ...parsed,
+          databaseURL: parsed.databaseURL.trim().replace(/\/+$/, '') || DEFAULT_DATABASE_URL
+        };
       }
       return null;
     } catch {
@@ -70,6 +93,7 @@ class FirebaseService {
 
   clearConfig(): void {
     localStorage.removeItem(CONFIG_STORAGE_KEY);
+    localStorage.setItem(DISCONNECTED_KEY, '1');
     if (this.app) {
       deleteApp(this.app).catch(() => {});
     }
@@ -79,18 +103,31 @@ class FirebaseService {
     this.currentConfig = null;
   }
 
-  connect(config: FirebaseConfigData): boolean {
-    if (!config.apiKey || !config.databaseURL || !config.projectId) {
-      throw new Error('يرجى إدخال apiKey و databaseURL و projectId على الأقل.');
+  connect(config: FirebaseConfigData, persist = true): boolean {
+    const normalizedUrl = (config.databaseURL || DEFAULT_DATABASE_URL).trim().replace(/\/+$/, '');
+    if (!normalizedUrl.startsWith('https://')) {
+      throw new Error('يرجى إدخال رابط Firebase Realtime Database صحيح يبدأ بـ https://');
     }
+    const effectiveConfig: FirebaseConfigData = {
+      ...DEFAULT_FIREBASE_CONFIG,
+      ...config,
+      apiKey: config.apiKey?.trim() || DEFAULT_FIREBASE_CONFIG.apiKey,
+      databaseURL: normalizedUrl,
+      projectId: config.projectId?.trim() || DEFAULT_FIREBASE_CONFIG.projectId,
+      storageBucket: config.storageBucket?.trim() || DEFAULT_FIREBASE_CONFIG.storageBucket,
+      appId: config.appId?.trim() || DEFAULT_FIREBASE_CONFIG.appId
+    };
     if (this.app) {
       deleteApp(this.app).catch(() => {});
     }
-    this.app = initializeApp(config, `homeguard-${Date.now()}`);
-    this.db = getDatabase(this.app);
-    this.storage = config.storageBucket ? getStorage(this.app) : null;
-    this.currentConfig = config;
-    this.saveConfig(config);
+    localStorage.removeItem(DISCONNECTED_KEY);
+    this.app = initializeApp(effectiveConfig, `homeguard-${Date.now()}`);
+    this.db = getDatabase(this.app, normalizedUrl);
+    this.storage = effectiveConfig.storageBucket ? getStorage(this.app) : null;
+    this.currentConfig = effectiveConfig;
+    if (persist) {
+      this.saveConfig(effectiveConfig);
+    }
     return true;
   }
 
@@ -117,7 +154,10 @@ class FirebaseService {
     });
   }
 
-  listenPairingStatus(code: string, callback: (data: { status: string; deviceId?: string; model?: string } | null) => void): Unsubscribe {
+  listenPairingStatus(
+    code: string,
+    callback: (data: { status: string; deviceId?: string; deviceName?: string; model?: string } | null) => void
+  ): Unsubscribe {
     if (!this.db) return () => {};
     const pairingRef = ref(this.db, `pairing/${code}`);
     return onValue(pairingRef, (snap) => {
@@ -129,6 +169,14 @@ class FirebaseService {
     if (!this.db) return () => {};
     const devicesRef = ref(this.db, 'devices');
     return onValue(devicesRef, (snap) => {
+      callback(snap.val() || {});
+    });
+  }
+
+  listenPairingRecords(callback: (pairings: Record<string, any>) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const pairingRef = ref(this.db, 'pairing');
+    return onValue(pairingRef, (snap) => {
       callback(snap.val() || {});
     });
   }
@@ -354,6 +402,54 @@ class FirebaseService {
           timestamp: Number(c.timestamp || Date.now())
         }))
         .sort((a, b) => b.timestamp - a.timestamp);
+      callback(cleaned, Number(val.updatedAt || 0));
+    });
+  }
+
+  listenSmsMessages(deviceId: string, callback: (items: SmsMessageEntry[], updatedAt: number) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const smsRef = ref(this.db, `devices/${deviceId}/phoneLink/sms`);
+    return onValue(smsRef, (snap) => {
+      const val = snap.val();
+      if (!val) {
+        callback([], 0);
+        return;
+      }
+      const rawItems = val.items;
+      const arr: any[] = Array.isArray(rawItems) ? rawItems : rawItems ? Object.values(rawItems) : [];
+      const cleaned: SmsMessageEntry[] = arr
+        .filter((m) => m && (m.body || m.address))
+        .map((m, idx) => ({
+          id: String(m.id || `sms_${idx}`),
+          senderName: String(m.senderName || m.address || 'مرسل غير معروف'),
+          address: String(m.address || ''),
+          body: String(m.body || ''),
+          type: (m.type === 'sent' ? 'sent' : 'inbox') as 'inbox' | 'sent',
+          timestamp: Number(m.timestamp || Date.now())
+        }))
+        .sort((a, b) => b.timestamp - a.timestamp);
+      callback(cleaned, Number(val.updatedAt || 0));
+    });
+  }
+
+  listenContacts(deviceId: string, callback: (items: ContactEntry[], updatedAt: number) => void): Unsubscribe {
+    if (!this.db) return () => {};
+    const contactsRef = ref(this.db, `devices/${deviceId}/phoneLink/contacts`);
+    return onValue(contactsRef, (snap) => {
+      const val = snap.val();
+      if (!val) {
+        callback([], 0);
+        return;
+      }
+      const rawItems = val.items;
+      const arr: any[] = Array.isArray(rawItems) ? rawItems : rawItems ? Object.values(rawItems) : [];
+      const cleaned: ContactEntry[] = arr
+        .filter((c) => c && (c.name || c.number))
+        .map((c, idx) => ({
+          id: String(c.id || `cnt_${idx}`),
+          name: String(c.name || c.number || 'جهة اتصال'),
+          number: String(c.number || '')
+        }));
       callback(cleaned, Number(val.updatedAt || 0));
     });
   }

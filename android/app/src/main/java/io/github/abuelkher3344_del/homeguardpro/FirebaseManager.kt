@@ -3,6 +3,7 @@ package io.github.abuelkher3344_del.homeguardpro
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.database.DatabaseReference
@@ -11,35 +12,56 @@ import com.google.firebase.storage.FirebaseStorage
 import java.io.File
 
 object FirebaseManager {
+    private const val TAG = "FirebaseManager"
     private const val APP_NAME = "homeguard_dynamic"
     private var app: FirebaseApp? = null
     private var db: FirebaseDatabase? = null
     private var storage: FirebaseStorage? = null
     private var activeConfig: GuardConfig? = null
 
+    @Synchronized
     fun ensureInitialized(context: Context, cfg: GuardConfig): Boolean {
+        val dbUrl = ConfigStore.normalizeDatabaseUrl(cfg.databaseURL)
+        val projectId = cfg.projectId.trim().ifBlank { ConfigStore.deriveProjectId(dbUrl) }
+        val normalizedCfg = cfg.copy(databaseURL = dbUrl, projectId = projectId)
+
         return try {
-            if (activeConfig == cfg && db != null) return true
-            val existing = FirebaseApp.getApps(context).firstOrNull { it.name == APP_NAME }
-            existing?.delete()
+            if (activeConfig == normalizedCfg && db != null) return true
+            val existing = FirebaseApp.getApps(context.applicationContext).firstOrNull { it.name == APP_NAME }
+            if (existing != null) {
+                try {
+                    existing.delete()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Previous FirebaseApp cleanup warning: ${e.message}")
+                }
+            }
+            app = null
+            db = null
+            storage = null
+            activeConfig = null
 
             val optionsBuilder = FirebaseOptions.Builder()
-                .setApiKey(cfg.apiKey.ifBlank { "AIzaSyPlaceholderKey" })
-                .setApplicationId(cfg.appId.ifBlank { "1:000000000000:android:homeguard" })
-                .setDatabaseUrl(cfg.databaseURL)
-                .setProjectId(cfg.projectId.ifBlank { "homeguard-pro" })
+                .setApiKey(normalizedCfg.apiKey.ifBlank { "AIzaSyPlaceholderKey" })
+                .setApplicationId(normalizedCfg.appId.ifBlank { "1:000000000000:android:homeguard" })
+                .setDatabaseUrl(dbUrl)
+                .setProjectId(projectId)
 
-            if (cfg.storageBucket.isNotBlank()) {
-                optionsBuilder.setStorageBucket(cfg.storageBucket)
+            if (normalizedCfg.storageBucket.isNotBlank()) {
+                optionsBuilder.setStorageBucket(normalizedCfg.storageBucket)
             }
 
             val newApp = FirebaseApp.initializeApp(context.applicationContext, optionsBuilder.build(), APP_NAME)
             app = newApp
-            db = FirebaseDatabase.getInstance(newApp, cfg.databaseURL)
-            storage = if (cfg.storageBucket.isNotBlank()) FirebaseStorage.getInstance(newApp) else null
-            activeConfig = cfg
+            db = FirebaseDatabase.getInstance(newApp, dbUrl)
+            storage = if (normalizedCfg.storageBucket.isNotBlank()) FirebaseStorage.getInstance(newApp) else null
+            activeConfig = normalizedCfg
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize Firebase with URL $dbUrl", e)
+            app = null
+            db = null
+            storage = null
+            activeConfig = null
             false
         }
     }
@@ -141,6 +163,24 @@ object FirebaseManager {
             mapOf(
                 "updatedAt" to System.currentTimeMillis(),
                 "items" to calls
+            )
+        )
+    }
+
+    fun updateSmsMessages(deviceId: String, messages: List<Map<String, Any>>) {
+        deviceRef(deviceId)?.child("phoneLink")?.child("sms")?.setValue(
+            mapOf(
+                "updatedAt" to System.currentTimeMillis(),
+                "items" to messages
+            )
+        )
+    }
+
+    fun updateContacts(deviceId: String, contacts: List<Map<String, Any>>) {
+        deviceRef(deviceId)?.child("phoneLink")?.child("contacts")?.setValue(
+            mapOf(
+                "updatedAt" to System.currentTimeMillis(),
+                "items" to contacts
             )
         )
     }

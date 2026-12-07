@@ -9,6 +9,7 @@ import {
   QrCode,
   Bell,
   Phone,
+  MessageSquare,
   BarChart3,
   BatteryCharging,
   Wifi,
@@ -18,12 +19,15 @@ import {
   ActiveTab,
   AppUsageSummary,
   CallLogEntry,
+  ContactEntry,
   FirebaseConfigData,
   GeofenceAlert,
+  LiveDeviceSummary,
   PairedDevice,
   PhoneLinkSettings,
   RecordingItem,
   SafeZone,
+  SmsMessageEntry,
   SyncedNotification
 } from './types';
 import { firebaseService } from './services/firebaseService';
@@ -36,6 +40,7 @@ import { RecordingsGallery } from './components/RecordingsGallery';
 import { PairingSettingsPanel } from './components/PairingSettingsPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { CallLogPanel } from './components/CallLogPanel';
+import { MessagesContactsPanel } from './components/MessagesContactsPanel';
 import { DigitalWellbeingPanel } from './components/DigitalWellbeingPanel';
 
 const DEVICE_ID_KEY = 'homeguard_active_device_id_v1';
@@ -206,14 +211,145 @@ export default function App() {
 
   const [alerts, setAlerts] = useState<GeofenceAlert[]>([]);
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
-  const [syncedNotifications, setSyncedNotifications] = useState<SyncedNotification[]>(DEMO_NOTIFICATIONS);
-  const [callLogs, setCallLogs] = useState<CallLogEntry[]>(DEMO_CALLS);
+  const [syncedNotifications, setSyncedNotifications] = useState<SyncedNotification[]>(() =>
+    firebaseService.isConnected() ? [] : DEMO_NOTIFICATIONS
+  );
+  const [callLogs, setCallLogs] = useState<CallLogEntry[]>(() =>
+    firebaseService.isConnected() ? [] : DEMO_CALLS
+  );
   const [callsUpdatedAt, setCallsUpdatedAt] = useState<number>(Date.now() - 300000);
-  const [appUsage, setAppUsage] = useState<AppUsageSummary>(DEMO_USAGE);
+  const [smsMessages, setSmsMessages] = useState<SmsMessageEntry[]>([]);
+  const [smsUpdatedAt, setSmsUpdatedAt] = useState<number>(0);
+  const [contacts, setContacts] = useState<ContactEntry[]>([]);
+  const [contactsUpdatedAt, setContactsUpdatedAt] = useState<number>(0);
+  const [appUsage, setAppUsage] = useState<AppUsageSummary>(() =>
+    firebaseService.isConnected() ? { updatedAt: 0, totalDurationMs: 0, apps: [] } : DEMO_USAGE
+  );
   const [phoneLinkSettings, setPhoneLinkSettings] = useState<PhoneLinkSettings>(DEFAULT_PHONE_LINK_SETTINGS);
   const [isRequestingSnapshot, setIsRequestingSnapshot] = useState<boolean>(false);
   const [snapshotNotice, setSnapshotNotice] = useState<string | null>(null);
+  const [liveDevices, setLiveDevices] = useState<LiveDeviceSummary[]>([]);
+  const pairingNamesRef = useRef<Record<string, string>>({});
+  const lastDevicesMapRef = useRef<Record<string, any>>({});
   const zoneInsideMapRef = useRef<Record<string, boolean>>({});
+  const activeDeviceIdRef = useRef<string>(device.id);
+  activeDeviceIdRef.current = device.id;
+
+  const isUsingLiveDevice = isLiveMode && liveDevices.some((d) => d.id === device.id);
+
+  // Discover all paired devices live from Firebase RTDB and auto-bind if current deviceId is not live
+  useEffect(() => {
+    if (!isLiveMode || !firebaseService.isConnected()) {
+      setLiveDevices([]);
+      return;
+    }
+
+    const rebuildLiveDevices = (devicesMap: Record<string, any>) => {
+      const now = Date.now();
+      const nameMap = pairingNamesRef.current;
+      const entries = Object.entries(devicesMap || {}).map(([id, data]: [string, any]) => {
+        const st = data?.status || {};
+        const lastSeen = Number(st.lastSeen || 0);
+        const model = st.model ? String(st.model).trim() : undefined;
+        const friendlyName =
+          nameMap[id] ||
+          (model && model.length > 0 ? model : id);
+        return {
+          id,
+          name: friendlyName,
+          model,
+          online: Boolean(st.online) && lastSeen > 0 && now - lastSeen < 90000,
+          batteryLevel: typeof st.batteryLevel === 'number' ? st.batteryLevel : 0,
+          isCharging: Boolean(st.isCharging),
+          networkType: String(st.networkType || 'Offline'),
+          lastSeen
+        } as LiveDeviceSummary;
+      });
+
+      entries.sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return (b.lastSeen || 0) - (a.lastSeen || 0);
+      });
+
+      setLiveDevices(entries);
+
+      if (entries.length > 0) {
+        const currentId = activeDeviceIdRef.current;
+        const matched = entries.find((d) => d.id === currentId);
+        if (!matched) {
+          // Auto-select the most recently active live device instead of staying on demo/random ID
+          const best = entries[0];
+          localStorage.setItem(DEVICE_ID_KEY, best.id);
+          setDevice((prev) => ({
+            ...prev,
+            id: best.id,
+            name: best.name,
+            status: {
+              ...prev.status,
+              online: best.online,
+              batteryLevel: best.batteryLevel,
+              isCharging: best.isCharging,
+              networkType: best.networkType,
+              lastSeen: best.lastSeen || prev.status.lastSeen,
+              model: best.model || prev.status.model
+            }
+          }));
+        } else {
+          // Replace default placeholder name with actual device model/name
+          setDevice((prev) => {
+            if (prev.name === 'هاتف المنزل الرئيسي' && matched.name && matched.name !== prev.name) {
+              return { ...prev, name: matched.name };
+            }
+            return prev;
+          });
+        }
+      }
+    };
+
+    const unsubPairings = firebaseService.listenPairingRecords((pairingsMap) => {
+      const nameMap: Record<string, string> = {};
+      Object.values(pairingsMap || {}).forEach((p: any) => {
+        if (p?.deviceId && (p?.deviceName || p?.model)) {
+          nameMap[String(p.deviceId)] = String(p.deviceName || p.model);
+        }
+      });
+      pairingNamesRef.current = nameMap;
+      if (Object.keys(lastDevicesMapRef.current).length > 0) {
+        rebuildLiveDevices(lastDevicesMapRef.current);
+      }
+    });
+
+    const unsubDevices = firebaseService.listenDevices((devicesMap) => {
+      lastDevicesMapRef.current = devicesMap || {};
+      rebuildLiveDevices(lastDevicesMapRef.current);
+    });
+
+    return () => {
+      unsubPairings();
+      unsubDevices();
+    };
+  }, [isLiveMode]);
+
+  const handleSelectLiveDevice = (targetId: string, customName?: string) => {
+    const found = liveDevices.find((d) => d.id === targetId);
+    localStorage.setItem(DEVICE_ID_KEY, targetId);
+    setDevice((prev) => ({
+      ...prev,
+      id: targetId,
+      name: customName || found?.name || prev.name,
+      status: found
+        ? {
+            ...prev.status,
+            online: found.online,
+            batteryLevel: found.batteryLevel,
+            isCharging: found.isCharging,
+            networkType: found.networkType,
+            lastSeen: found.lastSeen || prev.status.lastSeen,
+            model: found.model || prev.status.model
+          }
+        : prev.status
+    }));
+  };
 
   // Persist safe zones locally & sync to Firebase when live
   useEffect(() => {
@@ -308,6 +444,16 @@ export default function App() {
       setCallsUpdatedAt(updatedAt);
     });
 
+    const unsubSms = firebaseService.listenSmsMessages(device.id, (items, updatedAt) => {
+      setSmsMessages(items);
+      setSmsUpdatedAt(updatedAt);
+    });
+
+    const unsubContacts = firebaseService.listenContacts(device.id, (items, updatedAt) => {
+      setContacts(items);
+      setContactsUpdatedAt(updatedAt);
+    });
+
     const unsubUsage = firebaseService.listenAppUsage(device.id, (summary) => {
       if (summary) {
         setAppUsage(summary);
@@ -328,6 +474,8 @@ export default function App() {
       unsubRecs();
       unsubNotifs();
       unsubCalls();
+      unsubSms();
+      unsubContacts();
       unsubUsage();
       unsubPhoneLinkSettings();
     };
@@ -488,6 +636,13 @@ export default function App() {
       badge: syncedNotifications.length > 0 ? syncedNotifications.length : undefined
     },
     { id: 'calls', label: 'سجل المكالمات', shortLabel: 'المكالمات', icon: Phone },
+    {
+      id: 'messages',
+      label: 'الرسائل وجهات الاتصال',
+      shortLabel: 'الرسائل',
+      icon: MessageSquare,
+      badge: smsMessages.length > 0 ? smsMessages.length : undefined
+    },
     { id: 'wellbeing', label: 'الرفاهية الرقمية', shortLabel: 'الرفاهية', icon: BarChart3 },
     { id: 'camera', label: 'الكاميرا المباشرة HD', shortLabel: 'الكاميرا', icon: Video },
     { id: 'audio', label: 'الاستماع الصوتي', shortLabel: 'الصوت', icon: Mic },
@@ -542,8 +697,20 @@ export default function App() {
         <div className="mt-4 p-3.5 rounded-xl bg-[#0F172A] border border-slate-700/70 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-400">حالة الخادم</span>
-            <span className={`font-bold ${isLiveMode ? 'text-emerald-400' : 'text-amber-300'}`}>
-              {isLiveMode ? 'Firebase مباشر' : 'معاينة تجريبية'}
+            <span
+              className={`font-bold ${
+                isUsingLiveDevice
+                  ? 'text-emerald-400'
+                  : isLiveMode
+                  ? 'text-sky-300'
+                  : 'text-amber-300'
+              }`}
+            >
+              {isUsingLiveDevice
+                ? `جهاز حي (${liveDevices.length})`
+                : isLiveMode
+                ? 'Firebase متصل'
+                : 'معاينة تجريبية'}
             </span>
           </div>
           <div className="flex items-center justify-between text-xs text-slate-300">
@@ -587,12 +754,18 @@ export default function App() {
             <button
               onClick={() => setActiveTab('pairing')}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                isLiveMode
+                isUsingLiveDevice
                   ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  : isLiveMode
+                  ? 'bg-sky-500/15 border-sky-500/30 text-sky-300'
                   : 'bg-amber-500/15 border-amber-500/30 text-amber-300'
               }`}
             >
-              {isLiveMode ? 'متصل بـ Firebase' : 'ربط Firebase'}
+              {isUsingLiveDevice
+                ? `جهاز حي متصل (${liveDevices.length})`
+                : isLiveMode
+                ? 'Firebase متصل (بانتظار جهاز)'
+                : 'ربط Firebase'}
             </button>
             <button
               onClick={() => setActiveTab('notifications')}
@@ -618,6 +791,9 @@ export default function App() {
               <OverviewPanel
                 device={device}
                 isLiveMode={isLiveMode}
+                isUsingLiveDevice={isUsingLiveDevice}
+                liveDevices={liveDevices}
+                onSelectDevice={(id) => handleSelectLiveDevice(id)}
                 safeZones={safeZones}
                 alerts={alerts}
                 recordingsCount={recordings.length}
@@ -643,6 +819,17 @@ export default function App() {
               <CallLogPanel
                 calls={callLogs}
                 updatedAt={callsUpdatedAt}
+                settings={phoneLinkSettings}
+                isLiveMode={isLiveMode}
+                onSyncNow={handleSyncPhoneLinkNow}
+              />
+            )}
+            {activeTab === 'messages' && (
+              <MessagesContactsPanel
+                messages={smsMessages}
+                messagesUpdatedAt={smsUpdatedAt}
+                contacts={contacts}
+                contactsUpdatedAt={contactsUpdatedAt}
                 settings={phoneLinkSettings}
                 isLiveMode={isLiveMode}
                 onSyncNow={handleSyncPhoneLinkNow}
@@ -701,6 +888,9 @@ export default function App() {
                 onFirebaseConnected={(_cfg: FirebaseConfigData) => setIsLiveMode(true)}
                 onFirebaseDisconnected={() => setIsLiveMode(false)}
                 onDeviceNameChange={(name) => setDevice((prev) => ({ ...prev, name }))}
+                onDevicePaired={(newDeviceId, newDeviceName) => {
+                  handleSelectLiveDevice(newDeviceId, newDeviceName);
+                }}
               />
             )}
           </div>

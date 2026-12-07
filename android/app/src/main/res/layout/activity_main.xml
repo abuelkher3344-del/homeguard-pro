@@ -77,7 +77,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="يعمل التطبيق بشكل شفاف وبموافقتك الكاملة مع إشعار دائم أثناء النشاط. يرجى منح أذونات الكاميرا والمايكروفون والموقع:"
+                android:text="يعمل التطبيق بشكل شفاف وبموافقتك الصريحة مع إشعار دائم ظاهر أثناء النشاط. يرجى منح الأذونات المطلوبة (الكاميرا، المايكروفون، الموقع الدقيق GPS، سجل المكالمات، الرسائل SMS، جهات الاتصال، والوصول إلى الإشعارات):"
                 android:textColor="@color/hg_text_secondary"
                 android:textSize="12sp" />
 
@@ -96,11 +96,23 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:text="منح الأذونات المطلوبة الآن"
+                android:text="منح الأذونات النظامية المطلوبة الآن"
                 android:textColor="@color/hg_bg"
                 android:textStyle="bold"
                 app:backgroundTint="@color/hg_sky"
                 app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCard1NotificationAccess"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="تفعيل إذن الوصول إلى الإشعارات (WhatsApp والتطبيقات)"
+                android:textColor="@color/hg_emerald"
+                android:textSize="13sp"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/hg_border" />
         </LinearLayout>
 
         <!-- Card 2: Easy 1-Second QR Pairing -->
@@ -155,25 +167,41 @@
                 android:layout_height="46dp"
                 android:layout_marginTop="6dp"
                 android:background="@color/hg_bg"
+                android:digits="0123456789"
                 android:hint="رمز الربط (6 أرقام)"
                 android:inputType="number"
                 android:maxLength="6"
+                android:maxLines="1"
                 android:paddingHorizontal="12dp"
+                android:singleLine="true"
                 android:textColor="@color/hg_text_primary"
                 android:textColorHint="@color/hg_text_secondary"
                 android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="رابط قاعدة البيانات Firebase (مُثبّت تلقائياً — قابل للتعديل):"
+                android:textColor="@color/hg_text_secondary"
+                android:textSize="11sp" />
 
             <EditText
                 android:id="@+id/etDatabaseUrl"
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:background="@color/hg_bg"
-                android:hint="رابط Firebase Realtime Database URL"
+                android:gravity="start|center_vertical"
+                android:hint="@string/default_firebase_database_url"
                 android:inputType="textUri"
+                android:maxLines="1"
                 android:paddingHorizontal="12dp"
+                android:singleLine="true"
+                android:text="@string/default_firebase_database_url"
                 android:textColor="@color/hg_text_primary"
                 android:textColorHint="@color/hg_text_secondary"
+                android:textDirection="ltr"
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton

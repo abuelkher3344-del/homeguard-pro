@@ -53,8 +53,8 @@ export const LiveMapPanel: React.FC<LiveMapPanelProps> = ({
       zoomControl: true
     });
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19
     }).addTo(map);
 
@@ -84,18 +84,25 @@ export const LiveMapPanel: React.FC<LiveMapPanelProps> = ({
 
     const { lat, lng, accuracy } = device.location;
 
+    const popupHtml = `<b>${device.name}</b><br/>الموقع المباشر الحالي<br/><span dir="ltr">${lat.toFixed(5)}, ${lng.toFixed(5)} (±${Math.round(accuracy || 0)}m)</span>`;
     if (!markerRef.current) {
       markerRef.current = L.circleMarker([lat, lng], {
         radius: 10,
-        color: '#38BDF8',
+        color: '#0284C7',
         weight: 3,
         fillColor: '#10B981',
         fillOpacity: 1
       })
-        .bindPopup(`<b>${device.name}</b><br/>الموقع المباشر الحالي`)
+        .bindPopup(popupHtml)
         .addTo(map);
+      map.setView([lat, lng], 15);
     } else {
+      const prev = markerRef.current.getLatLng();
       markerRef.current.setLatLng([lat, lng]);
+      markerRef.current.setPopupContent(popupHtml);
+      if (Math.abs(prev.lat - lat) > 0.0001 || Math.abs(prev.lng - lng) > 0.0001) {
+        map.panTo([lat, lng], { animate: true });
+      }
     }
 
     if (!accuracyRef.current) {

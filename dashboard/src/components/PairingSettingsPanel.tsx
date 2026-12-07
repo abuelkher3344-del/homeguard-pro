@@ -12,7 +12,11 @@ import {
   Unplug
 } from 'lucide-react';
 import { FirebaseConfigData } from '../types';
-import { firebaseService } from '../services/firebaseService';
+import {
+  DEFAULT_DATABASE_URL,
+  DEFAULT_FIREBASE_CONFIG,
+  firebaseService
+} from '../services/firebaseService';
 import { generatePairingCode } from '../utils/geo';
 
 interface PairingSettingsPanelProps {
@@ -22,6 +26,7 @@ interface PairingSettingsPanelProps {
   onFirebaseConnected: (config: FirebaseConfigData) => void;
   onFirebaseDisconnected: () => void;
   onDeviceNameChange: (name: string) => void;
+  onDevicePaired: (deviceId: string, deviceName?: string) => void;
 }
 
 export const PairingSettingsPanel: React.FC<PairingSettingsPanelProps> = ({
@@ -30,21 +35,49 @@ export const PairingSettingsPanel: React.FC<PairingSettingsPanelProps> = ({
   isLiveMode,
   onFirebaseConnected,
   onFirebaseDisconnected,
-  onDeviceNameChange
+  onDeviceNameChange,
+  onDevicePaired
 }) => {
   const [pairingCode, setPairingCode] = useState<string>(() => generatePairingCode());
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [pairingStatus, setPairingStatus] = useState<'waiting' | 'paired'>('waiting');
+  const [availableDevices, setAvailableDevices] = useState<
+    { id: string; model?: string; online: boolean; batteryLevel?: number; lastSeen?: number }[]
+  >([]);
 
-  const saved = firebaseService.loadSavedConfig();
-  const [apiKey, setApiKey] = useState(saved?.apiKey || '');
-  const [databaseURL, setDatabaseURL] = useState(saved?.databaseURL || '');
-  const [projectId, setProjectId] = useState(saved?.projectId || '');
-  const [storageBucket, setStorageBucket] = useState(saved?.storageBucket || '');
-  const [appId, setAppId] = useState(saved?.appId || '');
+  const activeCfg = firebaseService.getConfig() || firebaseService.loadSavedConfig() || DEFAULT_FIREBASE_CONFIG;
+  const [apiKey, setApiKey] = useState(activeCfg.apiKey || DEFAULT_FIREBASE_CONFIG.apiKey);
+  const [databaseURL, setDatabaseURL] = useState(activeCfg.databaseURL || DEFAULT_DATABASE_URL);
+  const [projectId, setProjectId] = useState(activeCfg.projectId || DEFAULT_FIREBASE_CONFIG.projectId);
+  const [storageBucket, setStorageBucket] = useState(activeCfg.storageBucket || DEFAULT_FIREBASE_CONFIG.storageBucket);
+  const [appId, setAppId] = useState(activeCfg.appId || DEFAULT_FIREBASE_CONFIG.appId);
   const [jsonPaste, setJsonPaste] = useState('');
   const [fbMessage, setFbMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Discover already-paired devices in Firebase RTDB for instant remote switching
+  useEffect(() => {
+    if (!firebaseService.isConnected()) {
+      setAvailableDevices([]);
+      return;
+    }
+    const unsub = firebaseService.listenDevices((devicesMap) => {
+      const list = Object.entries(devicesMap || {}).map(([id, data]: [string, any]) => {
+        const status = data?.status || {};
+        const lastSeen = Number(status.lastSeen || 0);
+        return {
+          id,
+          model: status.model || id,
+          online: lastSeen > 0 && Date.now() - lastSeen < 90000,
+          batteryLevel: typeof status.batteryLevel === 'number' ? status.batteryLevel : undefined,
+          lastSeen
+        };
+      });
+      list.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+      setAvailableDevices(list);
+    });
+    return () => unsub();
+  }, [isLiveMode]);
 
   // Generate QR code whenever code, deviceId, or firebase config changes
   useEffect(() => {
@@ -82,11 +115,14 @@ export const PairingSettingsPanel: React.FC<PairingSettingsPanelProps> = ({
       const unsub = firebaseService.listenPairingStatus(pairingCode, (data) => {
         if (data?.status === 'paired') {
           setPairingStatus('paired');
+          if (data.deviceId && data.deviceId !== deviceId) {
+            onDevicePaired(data.deviceId, data.deviceName || data.model);
+          }
         }
       });
       return () => unsub();
     }
-  }, [pairingCode, deviceId, deviceName, isLiveMode]);
+  }, [pairingCode, deviceId, deviceName, isLiveMode, onDevicePaired]);
 
   const handleRegenerate = () => {
     setPairingStatus('waiting');
@@ -219,7 +255,49 @@ export const PairingSettingsPanel: React.FC<PairingSettingsPanelProps> = ({
             onChange={(e) => onDeviceNameChange(e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl bg-[#0F172A] border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-sky-400"
           />
+          <div className="text-[11px] text-slate-400 mt-1.5 font-mono" dir="ltr">
+            Active Device ID: {deviceId}
+          </div>
         </div>
+
+        {/* Live Firebase Devices Quick Switcher */}
+        {availableDevices.length > 0 && (
+          <div className="mt-4 w-full text-right pt-4 border-t border-slate-700/60">
+            <div className="text-xs font-bold text-slate-200 mb-2">
+              الأجهزة المتصلة في Firebase ({availableDevices.length}) — اضغط للاختيار الفوري:
+            </div>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {availableDevices.map((d) => {
+                const isSelected = d.id === deviceId;
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => onDevicePaired(d.id, d.model)}
+                    className={`w-full px-3 py-2 rounded-xl border text-right flex items-center justify-between gap-2 transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                        : 'bg-[#0F172A] border-slate-700/70 text-slate-300 hover:border-sky-500/40'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold truncate">{d.model || d.id}</div>
+                      <div className="text-[10px] text-slate-400 font-mono truncate" dir="ltr">
+                        {d.id}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 text-[11px]">
+                      {d.batteryLevel !== undefined && <span>🔋 {d.batteryLevel}%</span>}
+                      <span className={d.online ? 'text-emerald-400 font-bold' : 'text-slate-500'}>
+                        {d.online ? '● متصل' : '○ غير متصل'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Firebase Connection Configuration Card */}
@@ -298,16 +376,16 @@ export const PairingSettingsPanel: React.FC<PairingSettingsPanelProps> = ({
             </div>
 
             <div>
-              <label className="text-[11px] text-slate-400 block mb-1">Realtime Database URL *</label>
-              <input
-                type="url"
-                required
-                dir="ltr"
-                value={databaseURL}
-                onChange={(e) => setDatabaseURL(e.target.value)}
-                placeholder="https://homeguard-pro-default-rtdb.firebaseio.com"
-                className="w-full px-3 py-2 rounded-xl bg-[#0F172A] border border-slate-700 text-xs font-mono text-slate-100 focus:outline-none focus:border-sky-400"
-              />
+                <label className="text-[11px] text-slate-400 block mb-1">Realtime Database URL * (مُثبّت تلقائياً)</label>
+                <input
+                  type="url"
+                  required
+                  dir="ltr"
+                  value={databaseURL}
+                  onChange={(e) => setDatabaseURL(e.target.value)}
+                  placeholder={DEFAULT_DATABASE_URL}
+                  className="w-full px-3 py-2 rounded-xl bg-[#0F172A] border border-slate-700 text-xs font-mono text-slate-100 focus:outline-none focus:border-sky-400"
+                />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

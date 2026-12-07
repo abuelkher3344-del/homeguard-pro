@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">حارس العائلة Pro</string>
     <string name="subtitle">كاميرا الأمان والتتبع العائلي بموافقة المستخدم</string>
+    <string name="default_firebase_database_url" translatable="false">https://homeguard-pro-family-default-rtdb.firebaseio.com</string>
 </resources>
