@@ -13,7 +13,9 @@ import {
   BarChart3,
   BatteryCharging,
   Wifi,
-  WifiOff
+  WifiOff,
+  RotateCcw,
+  ExternalLink
 } from 'lucide-react';
 import {
   ActiveTab,
@@ -31,6 +33,7 @@ import {
   SyncedNotification
 } from './types';
 import { firebaseService } from './services/firebaseService';
+import { getAppMode, getTenantId, isOfflineFileProtocol, scopedKey } from './utils/appMode';
 import { calculateDistanceMeters } from './utils/geo';
 import { OverviewPanel } from './components/OverviewPanel';
 import { LiveCameraPanel } from './components/LiveCameraPanel';
@@ -43,14 +46,15 @@ import { CallLogPanel } from './components/CallLogPanel';
 import { MessagesContactsPanel } from './components/MessagesContactsPanel';
 import { DigitalWellbeingPanel } from './components/DigitalWellbeingPanel';
 
-const DEVICE_ID_KEY = 'homeguard_active_device_id_v1';
-const SAFE_ZONES_KEY = 'homeguard_safe_zones_v1';
+const DEVICE_ID_BASE = 'homeguard_active_device_id_v1';
+const SAFE_ZONES_BASE = 'homeguard_safe_zones_v1';
 
 function getOrCreateDeviceId(): string {
-  const existing = localStorage.getItem(DEVICE_ID_KEY);
+  const key = scopedKey(DEVICE_ID_BASE);
+  const existing = localStorage.getItem(key);
   if (existing) return existing;
   const created = `hg_${Math.random().toString(36).slice(2, 10)}`;
-  localStorage.setItem(DEVICE_ID_KEY, created);
+  localStorage.setItem(key, created);
   return created;
 }
 
@@ -163,6 +167,69 @@ const DEMO_USAGE: AppUsageSummary = {
   ]
 };
 
+const DEMO_SMS: SmsMessageEntry[] = [
+  {
+    id: 'demo_sms_1',
+    senderName: 'أحمد العتيبي',
+    address: '+966 50 482 1930',
+    body: 'وصلنا إلى المدرسة بسلام والحمد لله، سأكون في البيت الساعة 2:30 مساءً.',
+    type: 'inbox',
+    timestamp: Date.now() - 420000
+  },
+  {
+    id: 'demo_sms_2',
+    senderName: 'تنبيه البنك',
+    address: 'AlRajhiBank',
+    body: 'تم إيداع مبلغ 1,250.00 ر.س في حسابك بنجاح.',
+    type: 'inbox',
+    timestamp: Date.now() - 1800000
+  },
+  {
+    id: 'demo_sms_3',
+    senderName: 'الوالدة',
+    address: '+966 54 221 8874',
+    body: 'تمام، سأمر بالصيدلية قبل العودة للمنزل إن شاء الله.',
+    type: 'sent',
+    timestamp: Date.now() - 3600000
+  },
+  {
+    id: 'demo_sms_4',
+    senderName: 'شركة التوصيل',
+    address: 'SMSA-Express',
+    body: 'شحنتك رقم 2904184 في طريقها إليك اليوم.',
+    type: 'inbox',
+    timestamp: Date.now() - 7200000
+  }
+];
+
+const DEMO_CONTACTS: ContactEntry[] = [
+  { id: 'demo_cnt_1', name: 'الوالدة — المنزل', number: '+966 54 221 8874' },
+  { id: 'demo_cnt_2', name: 'أحمد العتيبي', number: '+966 50 482 1930' },
+  { id: 'demo_cnt_3', name: 'خالد المنصور', number: '+966 55 910 3342' },
+  { id: 'demo_cnt_4', name: 'د. سارة — العيادة', number: '+966 11 488 2210' },
+  { id: 'demo_cnt_5', name: 'باص المدرسة', number: '+966 56 774 0019' },
+  { id: 'demo_cnt_6', name: 'طوارئ الصيانة', number: '+966 53 310 9944' }
+];
+
+const DEMO_ALERTS: GeofenceAlert[] = [
+  {
+    id: 'demo_al_1',
+    zoneId: 'zone_home',
+    zoneName: 'المنزل',
+    type: 'enter',
+    timestamp: Date.now() - 900000,
+    read: false
+  },
+  {
+    id: 'demo_al_2',
+    zoneId: 'zone_school',
+    zoneName: 'المدرسة',
+    type: 'exit',
+    timestamp: Date.now() - 3900000,
+    read: true
+  }
+];
+
 const DEFAULT_PHONE_LINK_SETTINGS: PhoneLinkSettings = {
   consentAccepted: true,
   notificationSyncEnabled: true,
@@ -170,15 +237,15 @@ const DEFAULT_PHONE_LINK_SETTINGS: PhoneLinkSettings = {
   usageStatsSyncEnabled: true,
   notificationAccessGranted: true,
   callLogGranted: true,
+  smsGranted: true,
+  contactsGranted: true,
   usageStatsGranted: true,
   updatedAt: Date.now()
 };
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-  const [isLiveMode, setIsLiveMode] = useState<boolean>(() => firebaseService.isConnected());
-  const [device, setDevice] = useState<PairedDevice>(() => ({
-    id: getOrCreateDeviceId(),
+function createInitialDemoDevice(id: string): PairedDevice {
+  return {
+    id,
     name: 'هاتف المنزل الرئيسي',
     pairingCode: '000000',
     pairedAt: Date.now(),
@@ -198,18 +265,29 @@ export default function App() {
     },
     location: DEFAULT_LOCATION,
     locationHistory: INITIAL_HISTORY
-  }));
+  };
+}
+
+export default function App() {
+  const appMode = getAppMode();
+  const tenantId = getTenantId();
+  const isOfflineFile = isOfflineFileProtocol();
+  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [isLiveMode, setIsLiveMode] = useState<boolean>(() => firebaseService.isConnected());
+  const [device, setDevice] = useState<PairedDevice>(() => createInitialDemoDevice(getOrCreateDeviceId()));
 
   const [safeZones, setSafeZones] = useState<SafeZone[]>(() => {
     try {
-      const raw = localStorage.getItem(SAFE_ZONES_KEY);
+      const raw = localStorage.getItem(scopedKey(SAFE_ZONES_BASE));
       return raw ? JSON.parse(raw) : INITIAL_SAFE_ZONES;
     } catch {
       return INITIAL_SAFE_ZONES;
     }
   });
 
-  const [alerts, setAlerts] = useState<GeofenceAlert[]>([]);
+  const [alerts, setAlerts] = useState<GeofenceAlert[]>(() =>
+    firebaseService.isConnected() ? [] : DEMO_ALERTS
+  );
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
   const [syncedNotifications, setSyncedNotifications] = useState<SyncedNotification[]>(() =>
     firebaseService.isConnected() ? [] : DEMO_NOTIFICATIONS
@@ -218,10 +296,18 @@ export default function App() {
     firebaseService.isConnected() ? [] : DEMO_CALLS
   );
   const [callsUpdatedAt, setCallsUpdatedAt] = useState<number>(Date.now() - 300000);
-  const [smsMessages, setSmsMessages] = useState<SmsMessageEntry[]>([]);
-  const [smsUpdatedAt, setSmsUpdatedAt] = useState<number>(0);
-  const [contacts, setContacts] = useState<ContactEntry[]>([]);
-  const [contactsUpdatedAt, setContactsUpdatedAt] = useState<number>(0);
+  const [smsMessages, setSmsMessages] = useState<SmsMessageEntry[]>(() =>
+    firebaseService.isConnected() ? [] : DEMO_SMS
+  );
+  const [smsUpdatedAt, setSmsUpdatedAt] = useState<number>(() =>
+    firebaseService.isConnected() ? 0 : Date.now() - 420000
+  );
+  const [contacts, setContacts] = useState<ContactEntry[]>(() =>
+    firebaseService.isConnected() ? [] : DEMO_CONTACTS
+  );
+  const [contactsUpdatedAt, setContactsUpdatedAt] = useState<number>(() =>
+    firebaseService.isConnected() ? 0 : Date.now() - 600000
+  );
   const [appUsage, setAppUsage] = useState<AppUsageSummary>(() =>
     firebaseService.isConnected() ? { updatedAt: 0, totalDurationMs: 0, apps: [] } : DEMO_USAGE
   );
@@ -279,7 +365,7 @@ export default function App() {
         if (!matched) {
           // Auto-select the most recently active live device instead of staying on demo/random ID
           const best = entries[0];
-          localStorage.setItem(DEVICE_ID_KEY, best.id);
+          localStorage.setItem(scopedKey(DEVICE_ID_BASE), best.id);
           setDevice((prev) => ({
             ...prev,
             id: best.id,
@@ -332,7 +418,7 @@ export default function App() {
 
   const handleSelectLiveDevice = (targetId: string, customName?: string) => {
     const found = liveDevices.find((d) => d.id === targetId);
-    localStorage.setItem(DEVICE_ID_KEY, targetId);
+    localStorage.setItem(scopedKey(DEVICE_ID_BASE), targetId);
     setDevice((prev) => ({
       ...prev,
       id: targetId,
@@ -353,7 +439,7 @@ export default function App() {
 
   // Persist safe zones locally & sync to Firebase when live
   useEffect(() => {
-    localStorage.setItem(SAFE_ZONES_KEY, JSON.stringify(safeZones));
+    localStorage.setItem(scopedKey(SAFE_ZONES_BASE), JSON.stringify(safeZones));
     if (isLiveMode && firebaseService.isConnected()) {
       firebaseService.saveSafeZones(device.id, safeZones).catch(() => {});
     }
@@ -542,9 +628,32 @@ export default function App() {
     if (isLiveMode && firebaseService.isConnected()) {
       firebaseService.sendCommand(device.id, 'sync_phone_link').catch(() => {});
     } else {
-      setCallsUpdatedAt(Date.now());
-      setAppUsage((prev) => ({ ...prev, updatedAt: Date.now() }));
+      const now = Date.now();
+      setCallsUpdatedAt(now);
+      setSmsUpdatedAt(now);
+      setContactsUpdatedAt(now);
+      setAppUsage((prev) => ({ ...prev, updatedAt: now }));
     }
+  };
+
+  const handleResetDemoData = () => {
+    localStorage.removeItem(scopedKey(DEVICE_ID_BASE));
+    localStorage.removeItem(scopedKey(SAFE_ZONES_BASE));
+    firebaseService.clearConfig();
+    setIsLiveMode(false);
+    setDevice(createInitialDemoDevice(getOrCreateDeviceId()));
+    setSafeZones(INITIAL_SAFE_ZONES);
+    setAlerts(DEMO_ALERTS);
+    setRecordings([]);
+    setSyncedNotifications(DEMO_NOTIFICATIONS);
+    setCallLogs(DEMO_CALLS);
+    setCallsUpdatedAt(Date.now() - 300000);
+    setSmsMessages(DEMO_SMS);
+    setSmsUpdatedAt(Date.now() - 420000);
+    setContacts(DEMO_CONTACTS);
+    setContactsUpdatedAt(Date.now() - 600000);
+    setAppUsage(DEMO_USAGE);
+    setSnapshotNotice('تمت إعادة ضبط بيانات المعاينة التجريبية بنجاح ✓');
   };
 
   const handleRequestScreenSnapshot = async () => {
@@ -652,7 +761,39 @@ export default function App() {
   ];
 
   return (
-    <div className="h-dvh w-full bg-[#0F172A] text-slate-100 flex flex-col lg:flex-row overflow-hidden">
+    <div className="h-dvh w-full bg-[#0F172A] text-slate-100 flex flex-col overflow-hidden">
+      {appMode === 'demo' && (
+        <div className="shrink-0 bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-amber-200 font-bold">
+            <span className="px-2 py-0.5 rounded-md bg-amber-500 text-slate-950 font-extrabold text-[11px]">
+              DEMO PREVIEW
+            </span>
+            <span>
+              النسخة التجريبية للمعاينة — بيانات نموذجية معزولة ({tenantId})
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetDemoData}
+              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              إعادة ضبط بيانات المعاينة
+            </button>
+            {!isOfflineFile && (
+              <a
+                href="../"
+                className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold flex items-center gap-1.5 transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                النسخة النهائية
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="flex-1 min-h-0 w-full flex flex-col lg:flex-row overflow-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-68 shrink-0 flex-col bg-[#1E293B] border-l border-slate-700/70 p-4">
         <div className="flex items-center gap-3 px-2 py-2 mb-6">
@@ -886,7 +1027,17 @@ export default function App() {
                 deviceName={device.name}
                 isLiveMode={isLiveMode}
                 onFirebaseConnected={(_cfg: FirebaseConfigData) => setIsLiveMode(true)}
-                onFirebaseDisconnected={() => setIsLiveMode(false)}
+                onFirebaseDisconnected={() => {
+                  setIsLiveMode(false);
+                  setAlerts(DEMO_ALERTS);
+                  setSyncedNotifications(DEMO_NOTIFICATIONS);
+                  setCallLogs(DEMO_CALLS);
+                  setSmsMessages(DEMO_SMS);
+                  setSmsUpdatedAt(Date.now() - 420000);
+                  setContacts(DEMO_CONTACTS);
+                  setContactsUpdatedAt(Date.now() - 600000);
+                  setAppUsage(DEMO_USAGE);
+                }}
                 onDeviceNameChange={(name) => setDevice((prev) => ({ ...prev, name }))}
                 onDevicePaired={(newDeviceId, newDeviceName) => {
                   handleSelectLiveDevice(newDeviceId, newDeviceName);
@@ -918,6 +1069,7 @@ export default function App() {
             );
           })}
         </nav>
+      </div>
       </div>
     </div>
   );

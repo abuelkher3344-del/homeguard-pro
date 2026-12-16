@@ -33,8 +33,13 @@ import {
   PhoneLinkSettings
 } from '../types';
 
-const CONFIG_STORAGE_KEY = 'homeguard_firebase_config_v1';
-const DISCONNECTED_KEY = 'homeguard_firebase_manual_disconnect_v1';
+import { getAppMode, scopedKey } from '../utils/appMode';
+
+const CONFIG_STORAGE_BASE = 'homeguard_firebase_config_v1';
+const DISCONNECTED_BASE = 'homeguard_firebase_manual_disconnect_v1';
+
+const getConfigStorageKey = () => scopedKey(CONFIG_STORAGE_BASE);
+const getDisconnectedKey = () => scopedKey(DISCONNECTED_BASE);
 
 export const DEFAULT_DATABASE_URL = 'https://homeguard-pro-family-default-rtdb.firebaseio.com';
 export const DEFAULT_FIREBASE_CONFIG: FirebaseConfigData = {
@@ -52,8 +57,21 @@ class FirebaseService {
   private currentConfig: FirebaseConfigData | null = null;
 
   constructor() {
-    const manuallyDisconnected = localStorage.getItem(DISCONNECTED_KEY) === '1';
+    const appMode = getAppMode();
+    const manuallyDisconnected = localStorage.getItem(getDisconnectedKey()) === '1';
     const saved = this.loadSavedConfig();
+    if (appMode === 'demo') {
+      // Demo Preview mode stays isolated offline unless the user explicitly connects a custom config
+      if (saved && !manuallyDisconnected) {
+        try {
+          this.connect(saved);
+        } catch {
+          // Ignore invalid saved config in demo mode
+        }
+      }
+      return;
+    }
+
     if (saved) {
       try {
         this.connect(saved);
@@ -71,7 +89,7 @@ class FirebaseService {
 
   loadSavedConfig(): FirebaseConfigData | null {
     try {
-      const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
+      const raw = localStorage.getItem(getConfigStorageKey());
       if (!raw) return null;
       const parsed = JSON.parse(raw) as FirebaseConfigData;
       if (parsed.databaseURL) {
@@ -88,12 +106,12 @@ class FirebaseService {
   }
 
   saveConfig(config: FirebaseConfigData): void {
-    localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+    localStorage.setItem(getConfigStorageKey(), JSON.stringify(config));
   }
 
   clearConfig(): void {
-    localStorage.removeItem(CONFIG_STORAGE_KEY);
-    localStorage.setItem(DISCONNECTED_KEY, '1');
+    localStorage.removeItem(getConfigStorageKey());
+    localStorage.setItem(getDisconnectedKey(), '1');
     if (this.app) {
       deleteApp(this.app).catch(() => {});
     }
@@ -120,7 +138,7 @@ class FirebaseService {
     if (this.app) {
       deleteApp(this.app).catch(() => {});
     }
-    localStorage.removeItem(DISCONNECTED_KEY);
+    localStorage.removeItem(getDisconnectedKey());
     this.app = initializeApp(effectiveConfig, `homeguard-${Date.now()}`);
     this.db = getDatabase(this.app, normalizedUrl);
     this.storage = effectiveConfig.storageBucket ? getStorage(this.app) : null;
