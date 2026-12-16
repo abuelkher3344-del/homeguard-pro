@@ -1,0 +1,12 @@
+﻿لينك الموبايل: https://abuelkher3344-del.github.io/homeguard-pro/ (جاهز + حزمة أندرويد الأصلية app-release-bundle.aab و HomeGuard-Pro-v3-signed.apk)
+لينك الكمبيوتر: https://abuelkher3344-del.github.io/homeguard-pro/ (+ نسخة USB Portable ومثبّت العميل داخل النشر النهائي والـ AAB)
+لينك التجربة: https://abuelkher3344-del.github.io/homeguard-pro/demo/ (+ نسخة Demo أوفلاين داخل النشر النهائي والـ AAB\01-Demo-Preview)
+
+================================================================================
+بيانات إضافية — حارس العائلة (HomeGuard Pro v3.0.0)
+================================================================================
+- مستودع GitHub: https://github.com/abuelkher3344-del/homeguard-pro
+- سياسة الخصوصية: https://abuelkher3344-del.github.io/homeguard-pro/privacy.html
+- ملف Digital Asset Links: https://abuelkher3344-del.github.io/homeguard-pro/.well-known/assetlinks.json
+- معرف الحزمة (Package ID): io.github.abuelkher3344_del.homeguardpro
+- ملف AAB الجاهز لـ Google Play: النشر النهائي والـ AAB\Google Play\app-release-bundle.aab
